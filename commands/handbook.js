@@ -16,7 +16,7 @@ function memberStatus(interaction,cfg){
   const member=interaction.member||{},ownership=isOwner(interaction);
   const executive=isExecutive(member);
   const manager=perms.isManager(member,cfg);
-  const staff=perms.isStaff(member,cfg)||perms.isTicketStaff(member,cfg)||has(member,[SUPPORT_TEAM]);
+  const staff=perms.isStaff(member,cfg)||perms.isTicketStaff(member,cfg)||has(member,[SUPPORT_TEAM,...asArray(cfg.staffApplicationAcceptRoleId)]);
   const designer=has(member,[DESIGN_TEAM,...asArray(cfg.designerApplicationAcceptRoleId),
     ...Object.keys(cfg.commissionRates||{})]);
   const moderator=has(member,[MODERATOR_TEAM,...asArray(cfg.moderatorApplicationAcceptRoleId)]);
