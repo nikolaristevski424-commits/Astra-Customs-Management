@@ -98,7 +98,7 @@ test('Moderator review decision, result announcement and DM never say Creative T
     applicationReviewerRoleIds:[],
     moderatorApplicationAcceptRoleId:['1565198911662985336','1565198893837328464']
   });
-  let confirmation;
+  let confirmation, deferredFlags;
   const interaction={
     guildId:GUILD,guild,
     customId:'app_decision_modal_accept_moderator_'+applicantId+'_'+channelId+'_'+messageId,
@@ -112,6 +112,8 @@ test('Moderator review decision, result announcement and DM never say Creative T
     fields:{getTextInputValue:()=> 'Applicant demonstrated good moderation judgment.'},
     isChatInputCommand:()=>false,isAutocomplete:()=>false,isButton:()=>false,
     isStringSelectMenu:()=>false,isModalSubmit:()=>true,
+    deferReply:async payload=>{deferredFlags=payload.flags;},
+    editReply:async payload=>{confirmation=payload;},
     reply:async payload=>{confirmation=payload}
   };
   await events.execute(interaction);
@@ -126,5 +128,5 @@ test('Moderator review decision, result announcement and DM never say Creative T
     assert.doesNotMatch(str,/Creative Team/);
   }
   assert.match(confirmation.content,/Discord Moderator/);
-  assert.ok(confirmation.flags&MessageFlags.Ephemeral);
+  assert.ok(deferredFlags&MessageFlags.Ephemeral);
 });

@@ -70,6 +70,7 @@ module.exports = {
                 }
                 return;
             }
+            if (interaction.customId?.startsWith('hb:') && (interaction.isButton() || interaction.isStringSelectMenu() || interaction.isModalSubmit())) return await require('../commands/handbook').handle(interaction);
             if (interaction.isChatInputCommand()) return await handleSlash(interaction);
             if (interaction.isAutocomplete()) return await handleAutocomplete(interaction);
             if (interaction.isButton()) return await handleButton(interaction);
@@ -77,7 +78,7 @@ module.exports = {
             if (interaction.isModalSubmit()) return await handleModal(interaction);
         } catch (err) {
             if(err?.code===10062 || err?.code===40060){console.warn('[interactionCreate] Interaction expired or already acknowledged:',interaction.customId||interaction.commandName);return;}
-            console.error('[interactionCreate] Unhandled error:', err);
+            console.error('[interactionCreate] Unhandled error:', {code:err?.code,status:err?.status,message:String(err?.message||'Unknown error').replace(/https?:\/\/\S+/g,'[redacted URL]').slice(0,600)});
             const payload = { content: 'Something went wrong handling that. Check the bot console.', flags: MessageFlags.Ephemeral };
             if (interaction.deferred || interaction.replied) {
                 await interaction.followUp(payload).catch(() => {});
@@ -963,25 +964,26 @@ async function handleModal(interaction) {
             return interaction.reply({ content: 'A decision reason is required.', flags: MessageFlags.Ephemeral });
         }
 
+        await interaction.deferReply({flags:MessageFlags.Ephemeral});
         let applicationMessage;
         try {
             const channel = await interaction.client.channels.fetch(channelId);
             applicationMessage = await channel.messages.fetch(messageId);
         } catch (error) {
             console.error(`[applications] Could not load the application message for ${applicantId}:`, error);
-            return interaction.reply({ content: 'The application message could not be found, so no decision was recorded.', flags: MessageFlags.Ephemeral });
+            return interaction.editReply({ content: 'The application message could not be found, so no decision was recorded.' });
         }
 
         const originalEmbed = applicationMessage.embeds[0];
         if (originalEmbed?.footer?.text?.startsWith('Decision:')) {
-            return interaction.reply({ content: 'This application has already been reviewed.', flags: MessageFlags.Ephemeral });
+            return interaction.editReply({ content: 'This application has already been reviewed.' });
         }
 
         const accepted = decision === 'accept';
         const status = accepted ? 'Accepted' : 'Denied';
         const color = accepted ? 0x2ecc71 : 0xe74c3c;
         const appDefinition=applicationStatus.APPLICATIONS[type];
-        if(!appDefinition)return interaction.reply({content:'Unknown application type. Decision not applied.',flags:MessageFlags.Ephemeral});
+        if(!appDefinition)return interaction.editReply({content:'Unknown application type. Decision not applied.'});
         const appName=appDefinition.name;
         const reviewerMention = `<@${interaction.user.id}>`;
         const updatedEmbed = (originalEmbed ? EmbedBuilder.from(originalEmbed) : new EmbedBuilder())
@@ -1002,7 +1004,7 @@ async function handleModal(interaction) {
             }));
         } catch (error) {
             console.error(`[applications] Could not update the original application for ${applicantId}:`, error);
-            return interaction.reply({ content: 'The decision could not be applied to the application message. No result notification was sent.', flags: MessageFlags.Ephemeral });
+            return interaction.editReply({ content: 'The decision could not be applied to the application message. No result notification was sent.' });
         }
 
         let roleWarning = '';
@@ -1074,7 +1076,7 @@ async function handleModal(interaction) {
             console.warn(`[applications] Could not DM applicant ${applicantId} about the decision:`, error.message);
         }
 
-        return interaction.reply({ content: `${appName} application ${status.toLowerCase()}.${roleWarning}`, flags: MessageFlags.Ephemeral });
+        return interaction.editReply({ content: `${appName} application ${status.toLowerCase()}.${roleWarning}` });
     }
 
     if (/^application_(staff|designer|moderator|partnership)_modal$/.test(customId)) {

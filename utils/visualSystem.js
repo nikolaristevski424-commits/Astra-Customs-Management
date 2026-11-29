@@ -20,6 +20,13 @@ function accent(cfg,preferred){
   const candidate=String(cfg?.accentColor||'').replace(/^#/,'');
   return /^[0-9a-f]{6}$/i.test(candidate)?parseInt(candidate,16):COLORS.primary;
 }
+const TEXT_BUDGET=3400;
+function fitText(value,max){
+  const text=String(value??'').replace(/@everyone|@here/gi,'[mention]');
+  if(text.length<=max)return text;
+  const marker='\n… More content omitted. Narrow your selection.';
+  return max>marker.length?text.slice(0,max-marker.length)+marker:text.slice(0,max);
+}
 function textBlock(container,content){
   if(content)container.addTextDisplayComponents(new TextDisplayBuilder().setContent(safe(content,3900)));
 }
@@ -28,10 +35,20 @@ function makeCard(cfg,{title,subtitle='',intro='',details=[],accentColor=null,ro
   const headerImage=bannerUrl(bannerKeyFor(title,bannerKey));
   if(headerImage)box.addMediaGalleryComponents(
     new MediaGalleryBuilder().addItems([{media:{url:headerImage}}]));
-  textBlock(box,heading(cfg,title)+(subtitle?'\n'+safe(subtitle,280):''));
-  if(intro){box.addSeparatorComponents(new SeparatorBuilder());textBlock(box,intro);}
-  for(const item of details.slice(0,4))textBlock(box,item);
-  if(note){box.addSeparatorComponents(new SeparatorBuilder());textBlock(box,note);}
+  const header=heading(cfg,title)+(subtitle?'\n'+safe(subtitle,280):'');
+  textBlock(box,header);
+  const footer=note?fitText(note,Math.min(650,Math.floor(TEXT_BUDGET/4))):'';
+  let remaining=TEXT_BUDGET-header.length-footer.length;
+  const blocks=[...(intro?[intro]:[]),...details.slice(0,4)].filter(Boolean);
+  for(let index=0;index<blocks.length;index++){
+    if(remaining<=0)break;
+    const later=blocks.slice(index+1).reduce((sum,item)=>sum+Math.min(String(item).length,180),0);
+    const capacity=Math.max(0,remaining-later);
+    const value=fitText(blocks[index],capacity);
+    if(index===0&&intro)box.addSeparatorComponents(new SeparatorBuilder());
+    textBlock(box,value);remaining-=value.length;
+  }
+  if(footer){box.addSeparatorComponents(new SeparatorBuilder());textBlock(box,footer);}
   for(const row of rows.slice(0,2))box.addActionRowComponents(row);
   return withFooter({
     flags:MessageFlags.IsComponentsV2|(ephemeral?MessageFlags.Ephemeral:0),
@@ -69,4 +86,4 @@ const ORDER_STATES=Object.freeze({
   Cancelled:{icon:'×',label:'Cancelled',color:COLORS.red},
   Void:{icon:'×',label:'Voided',color:COLORS.red}
 });
-module.exports={COLORS,ORDER_STATES,safe,brand,heading,accent,makeCard,bannerUrl,bannerKeyFor};
+module.exports={TEXT_BUDGET,fitText,COLORS,ORDER_STATES,safe,brand,heading,accent,makeCard,bannerUrl,bannerKeyFor};

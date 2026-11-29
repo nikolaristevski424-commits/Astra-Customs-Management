@@ -19,7 +19,7 @@ function interaction(guildMember,sub='designer'){
     user:{id:MEMBER_ID},member:guildMember,
     client:{commands},
     options:{getSubcommand:()=>sub},
-    replies:[],reply(p){this.replies.push(p);return Promise.resolve(p)}};
+    replies:[],reply(p){this.replies.push(p);return Promise.resolve(p)},update(p){this.replies.push(p);return Promise.resolve(p)}};
 }
 const serial=payload=>JSON.stringify(payload.components.map(c=>c.toJSON?.()||c));
 test('tax reply is public Components V2 and carries Order banner and Astra footer',async()=>{
@@ -49,9 +49,11 @@ test('Design Team role grants designer tools without granting manager rights',()
 test('designer handbook is private, available to Design Team and lists active commands',async()=>{
  const i=interaction(member('1566227474688381088'));
  await handbook.execute(i);
- const p=i.replies[0];
- assert.ok(p.flags & MessageFlags.Ephemeral);
- const body=serial(p);
+ assert.ok(i.replies[0].flags & MessageFlags.Ephemeral);
+ assert.match(serial(i.replies[0]),/Designer Handbook/);
+ i.customId='hb:'+MEMBER_ID+':team';i.values=['designer'];await handbook.handle(i);
+ i.customId='hb:'+MEMBER_ID+':section:designer';i.values=['commands'];await handbook.handle(i);
+ const body=serial(i.replies.at(-1));
  assert.match(body,/Designer Handbook/);
  assert.match(body,/portfolio add/);
  assert.match(body,/qc submit/);
@@ -62,10 +64,10 @@ test('customers cannot access role-specific handbook or team-only command direct
  const outsider=interaction(member(),'designer');
  await handbook.execute(outsider);
  assert.equal(outsider.replies[0].flags,MessageFlags.Ephemeral);
- assert.match(outsider.replies[0].content,/for the Designer Handbook role/);
+ assert.match(outsider.replies[0].content,/only available to Astra Customs team members/);
  const directory=interaction(member(),'directory');
  await handbook.execute(directory);
- assert.match(directory.replies[0].content,/team members only/);
+ assert.match(directory.replies[0].content,/only available to Astra Customs team members/);
 });
 test('support, moderator, partnership and HR guides have independent role checks',()=>{
  const cfg=config.defaultConfig();
@@ -77,10 +79,37 @@ test('support, moderator, partnership and HR guides have independent role checks
 test('directory is built from installed slash command names rather than an invented catalog',async()=>{
  const i=interaction(member('1566227474688381088'),'directory');
  await handbook.execute(i);
- const msg=serial(i.replies[0]);
+ i.customId='hb:'+MEMBER_ID+':team';i.values=['directory'];await handbook.handle(i);
+ const msg=serial(i.replies.at(-1));
  assert.match(msg,/Staff Command Directory/);
  assert.match(msg,/handbook/);
  assert.match(msg,/tax/);
  assert.match(msg,/portfolio/);
  assert.ok(!msg.includes('fake-command'));
+});
+
+test('handbook is one command with no subcommands',()=>{
+ assert.equal(handbook.data.toJSON().options.length,0);
+});
+test('handbook rejects another user and unauthorized team choices',async()=>{
+ const i=interaction(member('1566227474688381088'));
+ i.customId='hb:999999999999999999:team';i.values=['designer'];await handbook.handle(i);
+ assert.match(i.replies.at(-1).content,/own/);
+ i.customId='hb:'+MEMBER_ID+':team';i.values=['executive'];await handbook.handle(i);
+ assert.match(i.replies.at(-1).content,/do not have access/);
+});
+test('shared cards cap combined text even with several long sections',()=>{
+ const p=makeCard(config.defaultConfig(),{title:'Stress test',intro:'x'.repeat(5000),details:Array(4).fill('y'.repeat(4000)),note:'z'.repeat(2000)});
+ const text=p.components.flatMap(c=>c.toJSON().components||[]).filter(c=>c.type===10).map(c=>c.content).join('');
+ assert.ok(text.length<=3400);
+ assert.match(text,/More content omitted/);
+});
+test('all handbook sections remain under the Discord text limit',()=>{
+ const available=handbook.paths(interaction(member('1566227474688381088')).client);
+ for(const role of Object.keys(handbook.GUIDE)){
+  for(const section of ['intro','first','daily','workflow','commands','note']){
+   const p=handbook.guideCard(config.defaultConfig(),role,available,{version:1,sections:{}},section);
+   assert.ok(p.components.flatMap(c=>c.toJSON().components||[]).filter(c=>c.type===10).reduce((n,c)=>n+c.content.length,0)<4000);
+  }
+ }
 });
