@@ -24,8 +24,9 @@ test('report, order, closed tickets and active marketplace bookings are protecte
 test('in-place support to marketplace transfer updates permissions, recovery topic and sponsorship link',async()=>{
  const guildId='transfer-test',channelId='123456789012345681',roles=special.TYPES.marketplace.roleIds;
  const guild={id:guildId,ownerId:owner,roles:{everyone:{id:guildId},cache:new Map(roles.map(x=>[x,{}]))},channels:{fetch:async id=>({id,guildId,type:ChannelType.GuildCategory})}};
- let edit,posts=[];
- const channel={id:channelId,edit:async p=>{edit=p;},send:async p=>{posts.push(p);}};
+ let edit,posts=[],cardEdits=[];
+ const opening={id:'original-card',author:{id:bot},components:require('../utils/ticketCards').ticket({}, {type:'support',channelId,userId,reason:'Need an ad'}).components,edit:async p=>{cardEdits.push(p);}};
+ const channel={id:channelId,guildId,messages:{fetch:async()=>new Map([[opening.id,opening]])},edit:async p=>{edit=p;},send:async p=>{posts.push(p);}};
  tickets.create(guildId,channelId,{type:'support',userId,reason:'Need an ad',priority:'high',claimedBy:'old-reviewer',locked:true,staffRoleIds:['1497415634915561603'],createdAt:123});
  const i={guildId,guild,channel,member:{roles:{cache:new Map()},permissions:{has:()=>true}},user:{id:owner},client:{user:{id:bot},users:{fetch:async()=>({username:'Example'})}}};
  const result=await transfer.transfer(i,{},'marketplace','Paid ad request');
@@ -36,7 +37,8 @@ test('in-place support to marketplace transfer updates permissions, recovery top
  assert.ok(!edit.permissionOverwrites.some(x=>x.id==='1497415634915561603'));
  assert.ok(edit.permissionOverwrites.find(x=>x.id===userId).deny.includes(PermissionsBitField.Flags.SendMessages));
  assert.equal(queue.ticketFor(guildId,userId,null,channelId),channelId);
- assert.equal(posts.length,2);assert.match(JSON.stringify(posts[1]),/Marketplace Ticket/);
+ assert.equal(posts.length,1);assert.deepEqual(posts[0].allowedMentions.users,[userId]);assert.deepEqual(posts[0].allowedMentions.roles,[]);assert.doesNotMatch(posts[0].content,/<@&/);
+ assert.equal(result.cardUpdated,true);assert.equal(cardEdits.length,1);assert.match(JSON.stringify(cardEdits[0]),/Marketplace Ticket/);assert.match(JSON.stringify(cardEdits[0]),/ticket_force_unclaim_/);assert.equal(saved.ticketCardMessageId,'original-card');
 });
 test('failed Discord permission update does not modify the stored ticket',async()=>{
  const guildId='transfer-failure',channelId='123456789012345682',roles=special.TYPES.marketplace.roleIds;
@@ -44,4 +46,18 @@ test('failed Discord permission update does not modify the stored ticket',async(
  const i={guildId,guild:{ownerId:owner,roles:{everyone:{id:guildId},cache:new Map(roles.map(x=>[x,{}]))},channels:{fetch:async()=>({guildId,type:ChannelType.GuildCategory})}},channel:{id:channelId,edit:async()=>{throw Error('Missing Permissions');}},user:{id:owner},member:{},client:{user:{id:bot},users:{fetch:async()=>({username:'Example'})}}};
  await assert.rejects(transfer.transfer(i,{},'marketplace'),/Missing Permissions/);
  assert.equal(tickets.get(guildId,channelId).type,'support');
+});
+
+test('missing opening card never results in a duplicate card',async()=>{
+ const channelId='123456789012345683';
+ const card=await transfer.findCard({messages:{fetch:async()=>new Map()}},{channelId,userId},bot);
+ assert.equal(card,null);
+});
+test('force unclaim controls are present in regular and order ticket panels',()=>{
+ const cards=require('../utils/ticketCards'),progress=require('../utils/orderProgress');
+ for(const type of ['support','management','marketplace','report']){
+  const data=JSON.stringify(cards.ticket({}, {type,channelId:'123456789012345683',userId,reason:'Example'}));
+  assert.match(data,/ticket_force_unclaim_123456789012345683/);
+ }
+ assert.match(JSON.stringify(progress.controls({id:1,ticketChannelId:'123456789012345683',status:'Paid'})),/ticket_force_unclaim_/);
 });
