@@ -9,6 +9,7 @@ const DAY=86400000, NAME='sponsoredQueue';
 const running=new Set();
 function state(guildId){return store.get(NAME,guildId,{counter:1,items:[],panels:{},lastPostedAt:0,lastPing:null});}
 function mutate(guildId,fn){return store.update(NAME,guildId,{counter:1,items:[],panels:{},lastPostedAt:0,lastPing:null},fn);}
+function paidBanner(){return process.env.PAID_AD_BANNER_URL||bannerUrl('promotion');}
 function gap(ping){return (ping==='everyone'?5:3)*DAY;}
 function parseDate(value){
  const s=String(value||'').trim();
@@ -39,7 +40,7 @@ function panelPayload(cfg,guildId,type){
   .setDescription('**'+entries.length+' pending · '+all.length+' across both queues**\n\n'+(lines.join('\n')||'No scheduled sponsorships.')+
     (entries.length>10?'\n… and '+(entries.length-10)+' more.':'')+
     '\n\n**Posting schedule**\n5 days after @everyone; 3 days after @here or other pings. Dates are estimates.'+(blocked?'\nQueue paused for delivery verification.':''))
-  .setImage(bannerUrl('promotion')).setFooter({text:'Astra Customs | Sponsorships'});
+  .setImage(type==='ad'?paidBanner():bannerUrl('promotion')).setFooter({text:'Astra Customs | Sponsorships'});
  return withFooter({embeds:[embed],allowedMentions:{parse:[]}},cfg);
 }
 async function refresh(client,guildId){
@@ -98,7 +99,7 @@ async function tickGuild(client,guildId){
     try{
      let payload;
      if(x.kind==='ad'){
-      const embed=new EmbedBuilder().setTitle('Astra Customs | Sponsored Advertisement').setDescription('**'+x.server+'**\n\n'+x.body+'\n\n*Paid promotion · provided by the sponsor.*').setFooter({text:'Sponsorship #'+x.id});
+      const embed=new EmbedBuilder().setTitle('Astra Customs | Sponsored Advertisement').setDescription('**'+x.server+'**\n\n'+x.body+'\n\n*Paid promotion · provided by the sponsor.*').setImage(paidBanner()).setFooter({text:'Sponsorship #'+x.id});
       const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel('Join Server').setURL(x.invite));
       payload={...pingFor(x),embeds:[embed],components:[row]};
      }else{
@@ -123,4 +124,4 @@ function start(client){
  const run=async()=>{for(const id of client.guilds.cache.keys())try{await tickGuild(client,id);}catch(e){console.error('[sponsoredQueue]',e.message);}};
  run();const timer=setInterval(run,60000);timer.unref?.();
 }
-module.exports={state,schedule,gap,parseDate,add,change,cancel,markPosted,recordPanel,panelPayload,refresh,notifyPositions,tickGuild,start};
+module.exports={state,schedule,gap,paidBanner,parseDate,add,change,cancel,markPosted,recordPanel,panelPayload,refresh,notifyPositions,tickGuild,start};
