@@ -46,7 +46,7 @@ module.exports={
      '**Commands loaded:** '+(interaction.client.commands?.size||0),
      '**Open tickets:** '+open.filter(t=>t.type!=='order').length+
          ' · **Open orders:** '+open.filter(t=>t.type==='order').length,
-     '**Max open tickets per user:** '+tickets.MAX_OPEN_TICKETS+' (orders excluded)',
+     '**Open ticket/order limits:** Unlimited (subject to Discord channel limits)',
      '**Configuration:** '+(missing.length?'Review '+missing.join(', '):'Ticket, order and transcript channels configured'),
      '**Roblox group:** '+(cfg.robloxGroupId||'❌ Not configured'),
      '**Roblox cookie:** '+(process.env.ROBLOX_COOKIE?.trim()?'Configured (not tested by default)':'❌ Missing'),
