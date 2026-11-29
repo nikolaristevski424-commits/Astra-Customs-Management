@@ -13,7 +13,7 @@ function safe(value,max=1400){
 }
 function brand(cfg){return safe(cfg?.brandName||'Astra Customs',64);}
 function heading(cfg,subtitle){
-  return '-# '+brand(cfg).toUpperCase()+'\n## '+safe(subtitle,180);
+  return '-# '+brand(cfg)+'\n## '+safe(subtitle,180);
 }
 function accent(cfg,preferred){
   if(typeof preferred==='number'&&Number.isInteger(preferred)&&preferred>=0&&preferred<=0xffffff)return preferred;
