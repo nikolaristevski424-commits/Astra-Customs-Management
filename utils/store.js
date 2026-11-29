@@ -117,4 +117,4 @@ function diagnostics(){
         hasTickets:files.includes('tickets.json'),
         hasOrders:files.includes('orders.json')};
 }
-module.exports={all,get,set,update,save,load,diagnostics,DATA_DIR,bootstrap,cloudStatus:cloud.status,flushCloud:cloud.flush};
+module.exports={all,get,set,update,save,load,diagnostics,DATA_DIR,bootstrap,cloudStatus:cloud.status,flushCloud:cloud.flush,flushStore:cloud.flushStore};
