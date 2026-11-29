@@ -25,8 +25,8 @@ module.exports = {
 
     async execute(interaction) {
         const cfg = config.getConfig(interaction.guildId);
-        if (!perms.isStaff(interaction.member, cfg)) {
-            return interaction.reply({ content: 'You do not have permission to edit panel text.', ephemeral: true });
+        if (!require('../utils/staffUI').canEditDocs(interaction)) {
+            return interaction.reply({ content: 'Only configured executives and ownership can edit panel text.', ephemeral: true });
         }
 
         const type = interaction.options.getString('type', true);
