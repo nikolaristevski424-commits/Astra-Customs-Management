@@ -164,7 +164,7 @@ async function handleButton(interaction) {
         const updated = activityUtil.addVote(guildId, id, interaction.user.id);
         if (!updated) return interaction.reply({ content: 'This activity check is closed.', ephemeral: true });
         const memberCount = record.targetIds?.length || 0;
-        await interaction.update(withFooter({ embeds: [activityCmd.buildEmbed(cfg, updated, memberCount)], components: [activityCmd.buildRow(updated)] }));
+        await interaction.update(editV2({ embeds: [activityCmd.buildEmbed(cfg, updated, memberCount)], components: [activityCmd.buildRow(updated)] },interaction.message,cfg));
         return;
     }
 
@@ -394,7 +394,7 @@ async function handleButton(interaction) {
         });
         const row = new ActionRowBuilder().addComponents(payoutCmd.buildButtons(updated));
         try {
-            await interaction.message.edit(withFooter({ embeds: [payoutCmd.buildEmbed(cfg, updated)], components: payoutCmd.buildButtons(updated).length ? [row] : [] }));
+            await interaction.message.edit(editV2({ embeds: [payoutCmd.buildEmbed(cfg, updated)], components: payoutCmd.buildButtons(updated).length ? [row] : [] },interaction.message,cfg));
         } catch (error) {
             console.error(`[payout] Auto-send succeeded for request #${id}, but its message could not be updated:`, error);
         }
@@ -1059,7 +1059,7 @@ async function handleModal(interaction) {
         if (cfg.applicationResultsChannelId) {
             try {
                 const resultsChannel = await interaction.client.channels.fetch(cfg.applicationResultsChannelId);
-                await resultsChannel.send(withFooter({ embeds: [resultEmbed] }));
+                await resultsChannel.send(asV2({ embeds: [resultEmbed] },cfg));
             } catch (error) {
                 console.error(`[applications] Could not post the decision result for applicant ${applicantId}:`, error);
             }
@@ -1067,7 +1067,7 @@ async function handleModal(interaction) {
 
         try {
             const applicant = await interaction.client.users.fetch(applicantId);
-            await applicant.send(withFooter({
+            await applicant.send(asV2({
                 embeds: [new EmbedBuilder()
                     .setColor(color)
                     .setTitle(`${appName} Application — ${status}`)
