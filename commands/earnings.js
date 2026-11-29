@@ -2,6 +2,7 @@ const { SlashCommandBuilder } = require('discord.js');
 const config = require('../utils/config');
 const perms = require('../utils/permissions');
 const orders = require('../utils/orders');
+const {makeCard,COLORS}=require('../utils/visualSystem');
 
 module.exports = {
     data: new SlashCommandBuilder()
@@ -18,6 +19,11 @@ module.exports = {
         }
 
         const total = orders.totalEarnings(interaction.guildId, designer.id);
-        return interaction.reply({ content: `**${designer.tag}** has earned **R$${total}** from logged orders.`, ephemeral: true, allowedMentions: { users: [] } });
+        return interaction.reply(makeCard(cfg,{title:'Designer Earnings',
+            subtitle:'PRIVATE SALES SUMMARY',bannerKey:'order',
+            intro:'**Designer**  <@'+designer.id+'>',
+            details:['**Total logged earnings**  R$'+Number(total).toLocaleString('en-US')],
+            note:'Amounts are calculated from logged orders. This is not confirmation of a Roblox payout.',
+            accentColor:COLORS.teal,ephemeral:true}));
     },
 };

@@ -7,12 +7,12 @@ const {
     SeparatorBuilder,
     EmbedBuilder,
 } = require('discord.js');
-const { banner } = require('./brandAssets');
+const {bannerUrl}=require('./visualSystem');
 
 const BANNERS_DIR = path.join(__dirname, '..', 'assets', 'banners');
 
 /** Parse "#2d2d31" (or "2d2d31") into a numeric color, falling back safely. */
-function parseColor(hex, fallback = 0x2d2d31) {
+function parseColor(hex, fallback = 0x6178dc) {
     if (!hex) return fallback;
     if (typeof hex === 'number' && Number.isFinite(hex)) return hex;
     const clean = hex.toString().replace('#', '');
@@ -23,13 +23,13 @@ function parseColor(hex, fallback = 0x2d2d31) {
 function addPanelBanner(container, config, bannerKey = 'dashboard') {
     const bannerPath = path.join(BANNERS_DIR, `${bannerKey}-banner.png`);
     const dashboardPath = path.join(BANNERS_DIR, 'dashboard-banner.png');
-    const bannerUrl = config.bannerUrl || (
-        fs.existsSync(bannerPath) ? banner(bannerKey) : fs.existsSync(dashboardPath) ? banner('dashboard') : null
+    const imageUrl = config.bannerUrl || (
+        fs.existsSync(bannerPath) ? bannerUrl(bannerKey) : fs.existsSync(dashboardPath) ? bannerUrl('dashboard') : null
     );
 
-    if (bannerUrl) {
+    if (imageUrl) {
         container.addMediaGalleryComponents(
-            new MediaGalleryBuilder().addItems([{ media: { url: bannerUrl } }])
+            new MediaGalleryBuilder().addItems([{ media: { url: imageUrl } }])
         );
     }
 }
@@ -68,7 +68,7 @@ function baseEmbed(config, opts = {}) {
     if (opts.fields) embed.addFields(opts.fields);
     if (opts.image) embed.setImage(opts.image);
     else if (config.bannerUrl) embed.setImage(config.bannerUrl);
-    else if (opts.bannerKey && fs.existsSync(path.join(BANNERS_DIR, `${opts.bannerKey}-banner.png`))) embed.setImage(banner(opts.bannerKey));
+    else if (opts.bannerKey && fs.existsSync(path.join(BANNERS_DIR, `${opts.bannerKey}-banner.png`))) embed.setImage(bannerUrl(opts.bannerKey));
     if (config.brandName) embed.setAuthor({ name: config.brandName });
     embed.setFooter({ text: opts.footer || config.brandName || 'Astra Customs' });
     if (opts.thumbnail) embed.setThumbnail(opts.thumbnail);

@@ -6,33 +6,37 @@ const GUILD='ticket-allowance-'+Date.now();
 const USER='1255248600850497568';
 const OTHER='1453383083913904234';
 
-test('orders never reduce the three-open-help-ticket allowance',()=>{
-  assert.equal(tickets.MAX_OPEN_TICKETS,3);
+test('orders do not use up ticket capacity and there is no shop-level ticket cap',()=>{
+  assert.equal(tickets.MAX_OPEN_TICKETS,Infinity);
   const order=tickets.create(GUILD,'2000000000000000001',{userId:USER,type:'order'});
   assert.equal(order.type,'order');
   assert.equal(tickets.ticketLimit(GUILD,USER).count,0);
-  assert.equal(tickets.ticketLimit(GUILD,USER).remaining,3);
+  assert.equal(tickets.ticketLimit(GUILD,USER).remaining,Infinity);
+  assert.equal(tickets.ticketLimit(GUILD,USER).allowed,true);
   assert.equal(tickets.findOpenForUser(GUILD,USER,'order').type,'order');
 });
-test('support, management and reports share three tickets and block a fourth atomically',()=>{
-  for(const [index,type] of ['support','management','report'].entries()){
-    assert.ok(tickets.createLimited(GUILD,String(3000000000000000001n+BigInt(index)),{userId:USER,type}));
+test('multiple support, management, report and order tickets all persist independently',()=>{
+  for(const [index,type] of Array.from({length:12},(_,i)=>['support','management','report'][i%3]).entries()){
+    const id=String(3000000000000000001n+BigInt(index));
+    const record=tickets.createLimited(GUILD,id,{userId:USER,type});
+    assert.ok(record);
+    assert.equal(record.channelId,id);
   }
-  assert.equal(tickets.ticketLimit(GUILD,USER).count,3);
-  assert.equal(tickets.ticketLimit(GUILD,USER).remaining,0);
-  assert.equal(tickets.ticketLimit(GUILD,USER).allowed,false);
-  assert.equal(tickets.createLimited(GUILD,'3000000000000000010',{userId:USER,type:'support'}),null);
-  assert.equal(tickets.list(GUILD).filter(x=>x.userId===USER).length,4); // one order, three tickets
+  assert.equal(tickets.ticketLimit(GUILD,USER).count,12);
+  assert.equal(tickets.ticketLimit(GUILD,USER).allowed,true);
+  assert.equal(tickets.ticketLimit(GUILD,USER).max,Infinity);
+  assert.equal(tickets.list(GUILD).filter(t=>t.userId===USER).length,13);
   assert.equal(tickets.ticketLimit(GUILD,OTHER).allowed,true);
-  assert.ok(tickets.createLimited(GUILD,'3000000000000000011',{userId:OTHER,type:'report'}));
+  assert.ok(tickets.createLimited(GUILD,'3000000000000000014',{userId:OTHER,type:'report'}));
 });
-test('closing a ticket reopens a slot; closing an order has no impact on tickets',()=>{
+test('closing one ticket does not stop new tickets or close other open requests',()=>{
   tickets.update(GUILD,'2000000000000000001',{closedAt:Date.now()});
-  assert.equal(tickets.ticketLimit(GUILD,USER).count,3);
+  assert.equal(tickets.ticketLimit(GUILD,USER).count,12);
   tickets.update(GUILD,'3000000000000000001',{closedAt:Date.now()});
-  assert.equal(tickets.ticketLimit(GUILD,USER).count,2);
-  assert.ok(tickets.createLimited(GUILD,'3000000000000000012',{userId:USER,type:'management'}));
-  assert.equal(tickets.ticketLimit(GUILD,USER).count,3);
+  assert.equal(tickets.ticketLimit(GUILD,USER).count,11);
+  assert.ok(tickets.createLimited(GUILD,'3000000000000000015',{userId:USER,type:'management'}));
+  assert.equal(tickets.ticketLimit(GUILD,USER).count,12);
+  assert.equal(tickets.ticketLimit(GUILD,USER).allowed,true);
 });
 test('the four specified roles independently authorize LOA requests',()=>{
   const expected=['1566227474688381088','1565198911662985336','1565689738906574940','1497415634915561603'];

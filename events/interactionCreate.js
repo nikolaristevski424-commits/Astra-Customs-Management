@@ -795,8 +795,6 @@ async function handleModal(interaction) {
             return interaction.reply({content:'The matching order category is missing or inaccessible. Ask management to check category ID '+parentId+'.',flags:MessageFlags.Ephemeral});
         }
 
-        const existing = tickets.findOpenForUser(guildId, interaction.user.id, 'order');
-        if (existing) return interaction.reply({ content: `You already have an open order: <#${existing.channelId}>`, ephemeral: true });
 
         await interaction.deferReply({ ephemeral: true });
         const ticketStaffRoleIds = ticketStaffRoles(interaction.guild, cfg);
@@ -851,11 +849,6 @@ async function handleModal(interaction) {
             return interaction.reply({ content: 'No ticket category is configured. Set `TICKET_CATEGORY_ID` in `.env`.', ephemeral: true });
         }
 
-        const allowance = tickets.ticketLimit(guildId, interaction.user.id);
-        if (!allowance.allowed) {
-            return interaction.reply({content:'You already have '+allowance.count+' open tickets (maximum '+allowance.max+'). Please close one before opening another. Orders do not count toward this limit.', flags:MessageFlags.Ephemeral});
-        }
-
         await interaction.deferReply({ ephemeral: true });
 
         const overwrites = [
@@ -884,8 +877,8 @@ async function handleModal(interaction) {
 
         const supportRecord = tickets.createLimited(guildId, channel.id, { userId: interaction.user.id, reason, type: 'support', staffRoleIds: ticketStaffRoleIds });
         if(!supportRecord){
-            await channel.delete('User reached the three-ticket limit while ticket was being created').catch(error=>console.warn('[tickets] Could not remove untracked ticket:',error.message));
-            return interaction.editReply('You reached the maximum of '+tickets.MAX_OPEN_TICKETS+' open tickets. Orders do not count toward this limit.');
+            console.error('[tickets] Unexpected ticket persistence failure for '+channel.id);
+            return interaction.editReply('Your channel opened, but its ticket could not be tracked. Please contact management.');
         }
 
         await channel.send({

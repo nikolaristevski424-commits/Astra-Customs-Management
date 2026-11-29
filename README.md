@@ -1,3 +1,42 @@
+## Astra Customs — Unlimited commissions and internal team handbooks
+
+**Open orders and tickets:** Customers may open multiple concurrent
+commissions and multiple Support, Management, and Report a User tickets.
+There is no Astra per-member numerical cap. Discord channel/category quotas,
+rate limits, service availability settings, and ordinary moderation still apply.
+Every ticket remains separately tracked in Supabase and may be closed with
+a private transcript.
+
+**Consistent presentation:** Shared modern Discord Components V2 cards
+use Astra headers, stable hosted artwork and the official footer.
+`/tax amount:100` now displays a **public** Order-banner card with
+both directions of the typical Roblox 30% fee estimate.
+`/ping` is public; `/health`, individual earnings and role handbooks
+remain private where appropriate.
+
+**Staff onboarding:** `/handbook` offers private role-checked guides:
+`designer`, `support`, `moderator`, `hr`, `manager`,
+`partnership`, `qc`, and `executive`. Each covers first-shift
+checks, daily responsibilities, relevant commands and escalation rules.
+`/handbook directory` shows all currently installed slash commands
+to authorized team members. Public users can use `/help`.
+
+**Designer workflow:** A member of Design Team role
+`1566227474688381088` can upload portfolio images, edit their
+own portfolio profile, submit design work to QC, and use the watermark tool.
+A designer cannot tag another user's portfolio piece or change someone
+else's profile unless independently authorized as staff. Payout
+percentages continue to depend on configured commission-tier roles.
+
+**Deployment:** This update uses the existing Wispbyte env and existing
+Supabase project; no new secret keys or database migration are required.
+After merging, restart Wispbyte to download the updated code and sync slash
+commands. Save a `data/` backup before upgrading and do not delete local
+ticket transcripts. No live Wispbyte restart or Discord UI test has been
+performed by GitHub CI.
+
+---
+
 ## Astra Customs — Supabase persistence, ticket recovery and staff roles
 
 The bot now supports a dedicated, separate Supabase Postgres database for
@@ -214,15 +253,14 @@ the reserved customer's RoGoid-verified Roblox ID with the reported buyer.
 
 ## Independent orders, help tickets, and LOA access
 
-Each member may have up to **3 simultaneously open help tickets** across
-Support, Management, and Report a User, combined. Orders are tracked
-separately and **do not count** toward the three-ticket allowance.
-The order flow continues to allow one active order per member.
-The cap is hardcoded (`MAX_OPEN_TICKETS=3`) and double-checked when
-the record is created to prevent concurrent submissions bypassing it.
+All members can open multiple simultaneous **orders and help tickets**.
+Support, Management, Report a User and order requests are separately tracked
+under their respective Discord channel IDs. There is no Astra per-member cap,
+although Discord channel/category limits and rate limits still apply.
+Staff should monitor workload and close finished channels with transcripts.
 
 Users with any of these role IDs can run `/loa request` even if they are
-not included in `STAFF_ROLE_IDS`: `1497420088456777859`,
+not included in `STAFF_ROLE_IDS`: `1566227474688381088`,
 `1565198911662985336`, `1565689738906574940`,
 `1497415634915561603`. Existing staff/admin access remains.
 
@@ -660,22 +698,16 @@ designer applications, and joining the Discord. `/ad` is restricted to staff.
 
 ## Everything else
 
-`/tax` (Roblox's 30% marketplace tax, both directions), `/pricelist`,
-`/quote` (interactive calculator), `/watermark` (faded tiled brand
-text by default), `/infract`, `/promote`, `/logs`, `/loa`,
-`/addstaff`, `/affiliate`, `/status`, `/text edit`, `/panel
-dashboard|prices|tickets|portfolio|guidelines|order-status|affiliations|honeypot`, prefix shortcuts (`-dashboard`,
-`-pricelist`, etc. — staff only, deletes the trigger message), a
-honeypot trap channel (auto-softban), `/help`, `/ping`.
+`/tax` (public fee estimate, Order banner), `/pricelist`,
+`/quote` (interactive quote), `/watermark` (Design Team or staff),
+`/infract`, `/promote`, `/logs`, `/loa`, `/addstaff`,
+`/affiliate`, `/status`, `/text edit`, `/handbook`,
+`/help`, `/ping`, and the assorted `/panel` publishers.
 
-Any command that mainly produces a public embed/panel (pricelist, tax,
-
-All `/panel` publishing commands are restricted to configured executives (or
-Discord administrators). Configure `EXECUTIVE_ROLE_IDS` or
-`EXECUTIVE_USER_IDS` in `.env`.
-portfolio, panels, prefix shortcuts) deletes the triggering
-command/message and posts the result as a normal channel message — no
-"used /command" line left behind.
+Panel publishing commands require the configured executive role or user IDs
+(or Discord Administrator); configure `EXECUTIVE_ROLE_IDS` and
+`EXECUTIVE_USER_IDS` in `.env`. Read the permissions stated in the relevant
+handbook before performing a restricted action.
 
 ## Privacy defaults
 

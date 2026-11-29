@@ -50,6 +50,16 @@ function isTicketStaff(member, config) {
  * matching role in config.commissionRates. Falls back to
  * config.defaultCommissionRate if they don't have any of those roles.
  */
+function isDesigner(member,config){
+    // Design Team membership grants access to everyday creative tools;
+    // commission tiers are a separate payout calculation.
+    const roles=['1566227474688381088',
+        ...(Array.isArray(config?.designerApplicationAcceptRoleId)?config.designerApplicationAcceptRoleId:
+            config?.designerApplicationAcceptRoleId?[config.designerApplicationAcceptRoleId]:[]),
+        ...Object.keys(config?.commissionRates||{})];
+    return isAdmin(member) || hasAnyRole(member,roles);
+}
+
 function commissionRate(member, config) {
     const rates = config.commissionRates || {};
     let best = null;
@@ -72,5 +82,6 @@ module.exports = {
     isPayoutRequester,
     isQualityControl,
     isTicketStaff,
+    isDesigner,
     commissionRate,
 };
