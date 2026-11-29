@@ -35,7 +35,7 @@ function captureChanges(s,before,after){
   item.queueNotices.push({id:item.noticeCounter,previous:prev,current:next});
  }
 }
-function paidBanner(){return process.env.PAID_AD_BANNER_URL||bannerUrl('promotion');}
+function paidBanner(){return process.env.PAID_AD_BANNER_URL||'https://raw.githubusercontent.com/nikolaristevski424-commits/Astra-Customs-Management/main/assets/banners/paid-ad-banner.webp';}
 function gap(ping){return (ping==='everyone'?5:3)*DAY;}
 function parseDate(value){
  const s=String(value||'').trim();
