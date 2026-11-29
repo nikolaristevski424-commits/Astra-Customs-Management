@@ -37,7 +37,7 @@ module.exports = {
         const sub = interaction.options.getSubcommand();
 
         if (sub === 'add') {
-            if (!perms.isStaff(interaction.member, cfg)) {
+            if (!perms.isStaff(interaction.member, cfg) && !perms.isDesigner(interaction.member, cfg)) {
                 return interaction.reply({ content: 'You do not have permission to add to the portfolio.', ephemeral: true });
             }
             const image = interaction.options.getAttachment('image', true);
@@ -47,7 +47,9 @@ module.exports = {
             const caption = interaction.options.getString('caption') || '';
             const category = interaction.options.getString('category') || 'General';
             const designer = interaction.options.getUser('designer');
-            portfolio.add(guildId, { url: image.url, caption, category, addedBy: interaction.user.id, designerId: designer?.id || null });
+            if(designer && designer.id!==interaction.user.id && !perms.isStaff(interaction.member,cfg))
+                return interaction.reply({content:'Designers can only attribute portfolio work to themselves. Ask staff to tag someone else.',flags:MessageFlags.Ephemeral});
+            portfolio.add(guildId, { url: image.url, caption, category, addedBy: interaction.user.id, designerId: designer?.id || interaction.user.id });
             return interaction.reply({ content: `Added to the **${category}** portfolio${designer ? ` for ${designer.tag}` : ''}.`, ephemeral: true, allowedMentions: { users: [] } });
         }
 
@@ -65,7 +67,7 @@ module.exports = {
             const category = interaction.options.getString('category');
             const pieces = portfolio.list(guildId, category);
             if (!pieces.length) {
-                return interaction.reply({ content: category ? `No portfolio pieces in **${category}** yet.` : 'The portfolio is empty. Staff can add pieces with `/portfolio add`.', ephemeral: true });
+                return interaction.reply({ content: category ? `No portfolio pieces in **${category}** yet.` : 'The portfolio is empty. Design Team members can add work with `/portfolio add`.', ephemeral: true });
             }
 
             const container = new ContainerBuilder().setAccentColor(parseColor(cfg.accentColor));
@@ -82,10 +84,12 @@ module.exports = {
         }
 
         if (sub === 'profile') {
-            if (!perms.isStaff(interaction.member, cfg)) {
+            if (!perms.isStaff(interaction.member, cfg) && !perms.isDesigner(interaction.member, cfg)) {
                 return interaction.reply({ content: 'You do not have permission to generate designer profiles.', ephemeral: true });
             }
             const designer = interaction.options.getUser('designer', true);
+            if(designer.id!==interaction.user.id && !perms.isStaff(interaction.member,cfg))
+                return interaction.reply({content:'Designers can only create their own portfolio profile.',flags:MessageFlags.Ephemeral});
             const specialties = interaction.options.getString('specialties', true);
             designerProfiles.set(guildId, designer.id, specialties);
 
