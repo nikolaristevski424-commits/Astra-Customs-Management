@@ -16,31 +16,52 @@ function parseDate(value){
  if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})$/i.test(s))return null;
  const ms=Date.parse(s);return Number.isFinite(ms)?ms:null;
 }
+const TIERS=[{name:'Standard',value:'standard'},{name:'Priority — next regular slot',value:'priority'},{name:'Instant — 499 Robux',value:'instant'}];
+const tz=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'});
+function localDay(ms){return tz.format(ms);}
+function nextDay(ms){
+ let lo=ms,hi=ms+36*3600000;const day=localDay(ms);
+ while(hi-lo>1){const mid=Math.floor((lo+hi)/2);if(localDay(mid)===day)lo=mid;else hi=mid;}
+ return hi;
+}
 function schedule(s,now=Date.now()){
- let next=Math.max(now,s.lastPostedAt?s.lastPostedAt+gap(s.lastPing):0);
- return s.items.filter(x=>['queued','posting','review'].includes(x.status)).sort((a,b)=>a.requestedAt-b.requestedAt||a.id-b.id).map((x,i)=>{
-  const due=Math.max(next,x.requestedAt);
-  next=due+gap(x.pingType);
-  return {...x,position:i+1,due};
- });
+ const remaining=s.items.filter(x=>['queued','posting','review'].includes(x.status));
+ const out=[];let last=s.lastPostedAt||0,ping=s.lastPing;
+ while(remaining.length){
+  const regular=remaining.filter(x=>x.tier!=='instant');
+  const base=Math.max(now,last?last+gap(ping):0);
+  const regularTime=regular.length?Math.max(base,Math.min(...regular.map(x=>x.requestedAt))):Infinity;
+  const eligible=regular.filter(x=>x.requestedAt<=regularTime).sort((a,b)=>(b.tier==='priority')-(a.tier==='priority')||a.requestedAt-b.requestedAt||a.id-b.id);
+  const instants=remaining.filter(x=>x.tier==='instant').map(x=>{
+   let due=Math.max(now,x.requestedAt);
+   if(last&&localDay(due)===localDay(last))due=nextDay(last);
+   return {x,due};
+  }).sort((a,b)=>a.due-b.due||a.x.id-b.x.id);
+  const instant=instants[0];
+  const chosen=instant&&instant.due<=regularTime?instant:{x:eligible[0],due:regularTime};
+  if(!chosen.x)break;
+  out.push({...chosen.x,position:out.length+1,due:chosen.due});
+  remaining.splice(remaining.indexOf(chosen.x),1);last=chosen.due;ping=chosen.x.pingType;
+ }
+ return out;
 }
 function add(guildId,data){
  let item;mutate(guildId,s=>{item={...data,id:s.counter++,status:'queued',createdAt:Date.now()};s.items.push(item);return s;});return item;
 }
 function change(guildId,id,patch){let item;mutate(guildId,s=>{item=s.items.find(x=>x.id===Number(id));if(item)Object.assign(item,patch);return s;});return item;}
 function cancel(guildId,id){const x=state(guildId).items.find(x=>x.id===Number(id));if(!x||x.status!=='queued')return false;change(guildId,id,{status:'cancelled',cancelledAt:Date.now()});return true;}
-function recordPanel(guildId,type,channelId,messageId){mutate(guildId,s=>{s.panels[type]={channelId,messageId};return s;});}
+function recordPanel(guildId,type,channelId,messageId,giveawayChannelId){mutate(guildId,s=>{s.panels={shared:{channelId,messageId}};if(giveawayChannelId)s.giveawayChannelId=giveawayChannelId;return s;});}
 function clean(s,max=100){return String(s||'').replace(/[@<>*_~`|]/g,'').slice(0,max);}
 function panelPayload(cfg,guildId,type){
- const s=state(guildId),all=schedule(s),entries=all.filter(x=>x.kind===type);
+ const s=state(guildId),all=schedule(s),entries=all;
  const blocked=all.some(x=>x.status==='posting'||x.status==='review');
- const title=type==='ad'?'Paid Advertisement Queue':'Sponsored Giveaway Queue';
- const lines=entries.slice(0,10).map(x=>'**#'+x.position+' · '+clean(x.server)+'** — '+(x.status==='queued'?'<t:'+Math.floor(x.due/1000)+':F>':'Awaiting ownership review')+' · '+(x.pingType==='everyone'?'Everyone':x.pingType==='here'?'Here':x.pingType));
+ const title='Paid Ads & Sponsored Giveaways';
+ const lines=entries.slice(0,10).map(x=>'**#'+x.position+' · '+clean(x.server)+'** · '+(x.kind==='ad'?'Ad':'Giveaway')+' · '+(x.tier||'standard')+' — '+(x.status==='queued'?'<t:'+Math.floor(x.due/1000)+':F>':'Awaiting ownership review')+' · '+(x.pingType==='everyone'?'Everyone':x.pingType==='here'?'Here':x.pingType));
  const embed=new EmbedBuilder().setTitle(title).setColor(0x6178dc)
   .setDescription('**'+entries.length+' pending · '+all.length+' across both queues**\n\n'+(lines.join('\n')||'No scheduled sponsorships.')+
     (entries.length>10?'\n… and '+(entries.length-10)+' more.':'')+
-    '\n\n**Posting schedule**\n5 days after @everyone; 3 days after @here or other pings. Dates are estimates.'+(blocked?'\nQueue paused for delivery verification.':''))
-  .setImage(type==='ad'?paidBanner():bannerUrl('promotion')).setFooter({text:'Astra Customs | Sponsorships'});
+    '\n\n**Posting schedule**\n5 days after @everyone; 3 days after @here or other pings. Priority takes the next regular slot. Instant (499 Robux) bypasses the regular cooldown, but never posts twice on the same Chicago calendar day. Dates are estimates.'+(blocked?'\nQueue paused for delivery verification.':''))
+  .setImage(paidBanner()).setFooter({text:'Astra Customs | Sponsorships'});
  return withFooter({embeds:[embed],allowedMentions:{parse:[]}},cfg);
 }
 async function refresh(client,guildId){
@@ -87,7 +108,7 @@ async function tickGuild(client,guildId){
  const entries=schedule(state(guildId)),x=entries[0];
  if(x&&x.status==='queued'&&!entries.some(y=>y.status==='review'||y.status==='posting')&&x.due<=Date.now()){
   const cfg=config.getConfig(guildId);
-  const channelId=x.kind==='ad'?(process.env.PAID_AD_CHANNEL_ID||partner.PARTNER_CHANNEL_ID):cfg.giveawayChannelId;
+  const channelId=x.kind==='ad'?(process.env.PAID_AD_CHANNEL_ID||partner.PARTNER_CHANNEL_ID):(x.channelIdOverride||state(guildId).giveawayChannelId||cfg.giveawayChannelId);
   let channel;
   try{channel=await client.channels.fetch(channelId);}catch(e){console.warn('[sponsoredQueue] Destination lookup:',e.message);}
   if(channel?.guildId===guildId&&channel.send){
@@ -124,4 +145,4 @@ function start(client){
  const run=async()=>{for(const id of client.guilds.cache.keys())try{await tickGuild(client,id);}catch(e){console.error('[sponsoredQueue]',e.message);}};
  run();const timer=setInterval(run,60000);timer.unref?.();
 }
-module.exports={state,schedule,gap,paidBanner,parseDate,add,change,cancel,markPosted,recordPanel,panelPayload,refresh,notifyPositions,tickGuild,start};
+module.exports={state,schedule,gap,TIERS,localDay,nextDay,paidBanner,parseDate,add,change,cancel,markPosted,recordPanel,panelPayload,refresh,notifyPositions,tickGuild,start};
