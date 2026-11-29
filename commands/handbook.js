@@ -1,0 +1,221 @@
+const {SlashCommandBuilder,MessageFlags}=require('discord.js');
+const config=require('../utils/config');
+const perms=require('../utils/permissions');
+const {isExecutive}=require('../utils/env');
+const {isOwner}=require('../utils/ownership');
+const {makeCard,COLORS}=require('../utils/visualSystem');
+
+const DESIGN_TEAM='1566227474688381088';
+const SUPPORT_TEAM='1497415634915561603';
+const MODERATOR_TEAM='1565198911662985336';
+const PARTNERSHIP_TEAM='1565689738906574940';
+const has=(member,roles)=>roles.filter(Boolean).some(id=>member?.roles?.cache?.has?.(id)===true);
+const asArray=value=>Array.isArray(value)?value:(value?[value]:[]);
+function memberStatus(interaction,cfg){
+  const member=interaction.member||{},ownership=isOwner(interaction);
+  const executive=isExecutive(member);
+  const manager=perms.isManager(member,cfg);
+  const staff=perms.isStaff(member,cfg)||perms.isTicketStaff(member,cfg)||has(member,[SUPPORT_TEAM]);
+  const designer=has(member,[DESIGN_TEAM,...asArray(cfg.designerApplicationAcceptRoleId),
+    ...Object.keys(cfg.commissionRates||{})]);
+  const moderator=has(member,[MODERATOR_TEAM,...asArray(cfg.moderatorApplicationAcceptRoleId)]);
+  const partner=has(member,[PARTNERSHIP_TEAM,...asArray(cfg.partnershipApplicationAcceptRoleId)]);
+  const hr=perms.isHR(member,cfg);
+  const qc=perms.isQualityControl(member,cfg);
+  return{designer,support:staff,moderator,partnership:partner,hr,
+    manager,executive:executive||ownership,qc,ownership,
+    internal:designer||staff||moderator||partner||hr||qc||manager||executive||ownership};
+}
+const GUIDE=Object.freeze({
+  designer:{
+    label:'Designer Handbook',bannerKey:'marketplace',accent:COLORS.purple,
+    intro:'Welcome to the Design Team. Your job is to deliver quality work, communicate clearly and keep each order accurate.',
+    first:['Read the Astra Terms of Service and current order regulations.',
+      'Check open jobs and your assigned order channels.',
+      'Confirm the brief, files, price and deadline before starting work.',
+      'Ask management to confirm payment before treating an order as paid.'],
+    daily:['Review your assigned tickets, respond to customer questions and update progress.',
+      'Work from the approved brief. Keep references and work files organized.',
+      'Submit finished design screenshots through /qc submit before delivery.',
+      'Record completed work and request eligible payouts with proof.'],
+    commands:['/order list','/order view','/order history','/ticket info','/ticket claim',
+      '/ticket unclaim','/qc submit','/portfolio add','/portfolio view','/portfolio profile',
+      '/earnings','/payout request','/tax','/quote','/loa request','/loa return','/help'],
+    note:'**Escalate** payment disputes, deadline changes and customer complaints to ticket staff or management. Never request passwords or send paid assets before authorization.'
+  },
+  support:{
+    label:'Support Team Handbook',bannerKey:'tickets',accent:COLORS.blue,
+    intro:'Support assists customers and keeps tickets moving without exposing private information.',
+    first:['Read ticket privacy rules and the service catalogue.',
+      'Confirm your Ticket Staff role and access to the support queue.',
+      'Know when to hand cases to management or the original designer.'],
+    daily:['Run /ticket list to triage open requests and respond in the correct private channel.',
+      'Claim tickets you can handle, assign priority and keep customers informed.',
+      'Verify order details and payment status using approved tools.',
+      'Close completed tickets with a transcript and check that the customer received their deliverable.'],
+    commands:['/ticket list','/ticket info','/ticket claim','/ticket unclaim',
+      '/ticket add','/ticket remove','/ticket rename','/ticket priority',
+      '/ticket lock','/ticket unlock','/ticket transcript','/close',
+      '/close-request','/order view','/order history','/payment verify',
+      '/review queue','/health','/loa request','/help'],
+    note:'**Escalate** suspected fraud, privacy incidents, reports against staff or refund disputes to management. Never post confidential transcripts in public channels.'
+  },
+  moderator:{
+    label:'Moderator Handbook',bannerKey:'infraction',accent:COLORS.amber,
+    intro:'Moderators protect the community through evidence-based and consistent action.',
+    first:['Review the current server rules, enforcement policy and escalation chain.',
+      'Check your moderator permissions and report channel access.',
+      'Document incidents with message links and context.'],
+    daily:['Monitor reports and disruptive behavior without escalating arguments.',
+      'Gather evidence before involving HR or management.',
+      'Use only moderation actions actually granted to your role.',
+      'Request LOA early when unable to meet availability expectations.'],
+    commands:['/logs','/loa request','/loa list','/loa return','/ticket info',
+      '/close-request','/help','/ping'],
+    note:'**Important**  /infract and /promote are HR-restricted; moderators must escalate those decisions unless separately assigned HR access.'
+  },
+  hr:{
+    label:'Human Resources Handbook',bannerKey:'infraction',accent:COLORS.amber,
+    intro:'HR maintains fair staff decisions, application records and confidential discipline history.',
+    first:['Read the promotion and infraction standards.',
+      'Verify reviewer permissions before making staffing decisions.',
+      'Never take action without an auditable reason and supporting evidence.'],
+    daily:['Review staff conduct and evidence, including /logs histories.',
+      'Issue or void infractions only when supported by the rules.',
+      'Process justified promotions and check current roles.',
+      'Review LOAs and coordinate activity-check exceptions with management.'],
+    commands:['/infract issue','/infract void','/promote issue','/promote void',
+      '/logs','/loa list','/ticket info','/help'],
+    note:'**Fair process**  Keep evidence private, avoid conflicts of interest and get a second reviewer for sensitive cases.'
+  },
+  manager:{
+    label:'Management Handbook',bannerKey:'dashboard',accent:COLORS.primary,
+    intro:'Management oversees commissions, payments, tickets, quality and the customer experience.',
+    first:['Verify current role/channel configuration and inspect /health.',
+      'Read the pricing, refund and customer communications policies.',
+      'Check the staff schedule, the review queue and open service statuses.'],
+    daily:['Use /ticket list and /ticket stats to monitor queues.',
+      'Review orders, payments and delivery status before changing records.',
+      'Maintain the price list, staff assignments and service availability.',
+      'Handle escalated support cases and review application availability.'],
+    commands:['/dashboard','/health','/ticket list','/ticket stats','/ticket assign',
+      '/ticket add','/close','/order list','/order view','/order status',
+      '/order history','/payment create','/payment pool','/payment release',
+      '/status','/panel refresh','/review queue','/review diagnose',
+      '/application status','/addstaff','/pricelist set','/loa list','/help'],
+    note:'**Trust**  Never mark a payment paid without confirmation; financial approvals have additional executive/ownership checks. Preserve customer and transcript privacy.'
+  },
+  partnership:{
+    label:'Partnership Team Handbook',bannerKey:'promotion',accent:COLORS.teal,
+    intro:'Partnerships bring new communities to Astra Customs without spam or misleading promises.',
+    first:['Review the approved advertising rules and partnership criteria.',
+      'Confirm your assigned Partnership Team role and announcement channel.',
+      'Learn the required invite and representative fields.'],
+    daily:['Check pending outreach and avoid duplicate partnerships.',
+      'Verify invites and post only approved partnership announcements.',
+      'Track published partnerships using /partnership-stats mine.',
+      'Escalate questionable advertising offers or paid placement requests.'],
+    commands:['/partnership','/partnership-stats mine','/loa request',
+      '/loa return','/help','/ping'],
+    note:'**Commission**  Any recorded partnership rewards are subject to management verification; /paid ad is ownership-only.'
+  },
+  qc:{
+    label:'Quality Control Handbook',bannerKey:'portfolio',accent:COLORS.teal,
+    intro:'Quality Control checks that work meets the customer brief before delivery.',
+    first:['Review service-specific quality standards and client references.',
+      'Confirm your QC reviewer role and dedicated review channel.',
+      'Understand the difference between revision requests and final approval.'],
+    daily:['Review screenshots submitted via /qc submit.',
+      'Check spelling, layout, alignment and requested references.',
+      'Use the approval/rejection controls on the QC review post.',
+      'Give constructive reasons for rework and escalate unclear disputes.'],
+    commands:['/qc submit','/portfolio view','/ticket info','/help'],
+    note:'**Consistency**  Apply the same standards to every designer. Never approve work you have not inspected.'
+  },
+  executive:{
+    label:'Executive Operations Handbook',bannerKey:'dashboard',accent:COLORS.primary,
+    intro:'Executive actions involve staff authority, money controls and important business decisions.',
+    first:['Check ownership and executive IDs in the host environment.',
+      'Review payout verification, payment controls and backup health.',
+      'Confirm that staff discipline, recruitment and service policies are current.'],
+    daily:['Review the /health report and any payment monitoring alerts.',
+      'Validate payout amounts, receipts and final order state.',
+      'Use /activity check only when staff expectations and LOA exemptions are clear.',
+      'Review order and staff metrics and ensure support escalations are resolved.'],
+    commands:['/health','/payout list','/payout publish','/payout diagnose','/activity check',
+      '/discounts create','/discounts disable','/payment create','/dashboard',
+      '/order history','/ticket stats','/review queue','/help','/servers list'],
+    note:'**Separation of authority**  /paid ad and /servers require explicit ownership; a general executive or Administrator role alone may not qualify.'
+  }
+});
+function paths(client){
+  const commands=client?.commands;
+  const values=commands && typeof commands.values==='function'?[...commands.values()]:[];
+  return values.filter(c=>c?.data?.toJSON).map(c=>c.data.toJSON()).sort((a,b)=>a.name.localeCompare(b.name));
+}
+function lines(items,available){
+  const exists=new Set(available.map(c=>c.name));
+  return items.filter(name=>exists.has(name.slice(1).split(' ')[0]))
+      .map(name=>'• \u0060'+name+'\u0060').join('\\n');
+}
+function shortItems(items,maxLength=2800){
+  const chunks=[];let current='';
+  for(const item of items){
+    if(current && current.length+item.length+1>maxLength){chunks.push(current);current='';}
+    current+=(current?'\\n':'')+item;
+  }
+  if(current)chunks.push(current);
+  return chunks;
+}
+function directoryCard(cfg,available){
+  const description=available.map(cmd=>{
+    const children=Array.isArray(cmd.options)?cmd.options.filter(o=>o.type===1||o.type===2):[];
+    const names=children.length?children.map(o=>o.name).join(', '):'';
+    return '\u0060/'+cmd.name+'\u0060'+(names?'  ('+names+')':'')+' — '+String(cmd.description||'Bot command').slice(0,88);
+  });
+  return makeCard(cfg,{title:'Staff Command Directory',
+    subtitle:'LIVE CATALOG  /  '+available.length+' INSTALLED COMMANDS',
+    bannerKey:'guidelines',accentColor:COLORS.primary,ephemeral:true,
+    intro:'All installed slash commands are listed below. Individual commands and subcommands may require additional permissions.',
+    details:shortItems(description,2800).slice(0,4),
+    note:'Use /handbook designer, support, moderator, hr, manager, partnership, qc or executive for the role-specific operating guide.'});
+}
+function guideCard(cfg,key,available){
+  const guide=GUIDE[key];
+  if(!guide)throw Error('Unknown handbook');
+  const format=steps=>steps.map((step,i)=>String(i+1).padStart(2,'0')+'. '+step).join('\\n');
+  return makeCard(cfg,{title:guide.label,subtitle:'ASTRA CUSTOMS  /  INTERNAL PLAYBOOK',
+    bannerKey:guide.bannerKey,accentColor:guide.accent,ephemeral:true,intro:guide.intro,
+    details:[
+      '**01  /  FIRST SHIFT**\\n'+format(guide.first),
+      '**02  /  DAY-TO-DAY OPERATIONS**\\n'+format(guide.daily),
+      '**03  /  COMMANDS FOR YOUR WORKFLOW**\\n'+lines(guide.commands,available)
+    ],
+    note:guide.note+'\\n\\n**Full command catalog:** /handbook directory  ·  **Terms:** https://astra-customs-terms.vercel.app/'});
+}
+module.exports={GUIDE,memberStatus,guideCard,directoryCard,paths,
+  data:new SlashCommandBuilder().setName('handbook')
+    .setDescription('Private role-specific onboarding and operational command guides.')
+    .addSubcommand(s=>s.setName('designer').setDescription('Design Team: orders, QC, earnings and payouts'))
+    .addSubcommand(s=>s.setName('support').setDescription('Support: tickets and customer service'))
+    .addSubcommand(s=>s.setName('moderator').setDescription('Moderators: reports and policy escalations'))
+    .addSubcommand(s=>s.setName('hr').setDescription('HR: staff records and discipline'))
+    .addSubcommand(s=>s.setName('manager').setDescription('Managers: daily shop operations'))
+    .addSubcommand(s=>s.setName('partnership').setDescription('Partnership Team: outreach and verification'))
+    .addSubcommand(s=>s.setName('qc').setDescription('Quality Control: review workflow'))
+    .addSubcommand(s=>s.setName('executive').setDescription('Executives: approvals, checks and oversight'))
+    .addSubcommand(s=>s.setName('directory').setDescription('All installed slash commands (staff only)')),
+  async execute(interaction){
+    const cfg=config.getConfig(interaction.guildId);
+    const key=interaction.options.getSubcommand();
+    const roles=memberStatus(interaction,cfg);
+    if(key==='directory'){
+      if(!roles.internal)return interaction.reply({content:'The staff directory is available to Astra Customs team members only. Use /help for public commands.',flags:MessageFlags.Ephemeral});
+      return interaction.reply(directoryCard(cfg,paths(interaction.client)));
+    }
+    if(!roles[key] && !roles.ownership && !roles.executive){
+      return interaction.reply({content:'This handbook is for the '+GUIDE[key].label+' role. Ask management if you need the appropriate team role.',flags:MessageFlags.Ephemeral});
+    }
+    return interaction.reply(guideCard(cfg,key,paths(interaction.client)));
+  }
+};
