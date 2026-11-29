@@ -17,7 +17,7 @@ async function execute(i,tier){
  const before=queue.schedule(queue.state(i.guildId)).find(x=>x.id===id);
  try{queue.upgrade(i.guildId,id,tier,i.user.id);}catch(e){return i.editReply(e.message);}
  const after=queue.schedule(queue.state(i.guildId)).find(x=>x.id===id);
- await i.editReply({content:'Sponsorship **#'+id+'** upgraded to **'+(tier==='priority'?'Priority (350 Robux)':'Instant (499 Robux)')+'**. Position #'+before.position+' → #'+after.position+'. Estimated posting: <t:'+Math.floor(after.due/1000)+':F>. Purchase confirmation is handled by ownership; no automatic charge.',allowedMentions:{parse:[]}});
+ await i.editReply({content:'Sponsorship **#'+id+'** upgraded to **'+(tier==='priority'?'Priority (350 Robux)':'Instant (499 Robux)')+'**. Position #'+before.position+' → #'+after.position+'. Estimated posting: <t:'+Math.floor(after.due/1000)+':F>. Purchase confirmation is handled by ownership; no automatic charge.'+await queue.persist(),allowedMentions:{parse:[]}});
  // Deliver changed-position notices to everyone, including displaced bookings,
  // before processing any instantly eligible publication.
  await queue.refresh(i.client,i.guildId);

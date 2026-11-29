@@ -19,7 +19,7 @@ test('forum tags are mapped to actual tag IDs and unknown specialties require a 
  assert.throws(()=>portfolio.forumTags(parent,'Testing'),/Choose at least one/);
 });
 test('paid command has scheduling and ownership review operations',()=>{
- assert.deepEqual(paid.data.toJSON().options.map(x=>x.name),['ad','giveaway','queue','cancel','reschedule','link-ticket','resolve']);
+ assert.deepEqual(paid.data.toJSON().options.map(x=>x.name),['ad','giveaway','backup','queue','cancel','reschedule','link-ticket','resolve']);
 });
 
 test('priority takes the next regular slot without skipping cooldown',()=>{
@@ -213,4 +213,28 @@ test('booking commands accept real customers, report date errors separately and 
   await require('../commands/sponsored-giveaway').execute(i);assert.match(reply,/added at position/);
   const giveaway=queue.state(guildId).items[1];assert.equal(giveaway.kind,'giveaway');assert.equal(giveaway.channelIdOverride,'giveaways');assert.equal(giveaway.durationMs,2*86400000);assert.equal(ticks,3);
  }finally{queue.tickGuild=originalTick;}
+});
+
+test('sponsorship persistence reports cloud confirmation, pending sync and local-only mode',async()=>{
+ const store=require('../utils/store'),original=store.flushStore;
+ try{
+  store.flushStore=async name=>{assert.equal(name,'sponsoredQueue');return {enabled:true,saved:true};};
+  assert.match(await queue.persist(),/saved to Supabase/);
+  store.flushStore=async()=>({enabled:false,saved:false});
+  assert.match(await queue.persist(),/local backup only/);
+  store.flushStore=async()=>{throw Error('offline');};
+  assert.match(await queue.persist(),/confirmation pending/);
+ }finally{store.flushStore=original;}
+});
+test('publication waits for the database posting marker and does not send if sync fails',async()=>{
+ const store=require('../utils/store'),guildId='cloud-gate-test',original=store.flushStore;
+ let sent=0;
+ const item=queue.add(guildId,{kind:'ad',buyerId:'123456789012345678',server:'Example',body:'Ad',invite:'https://discord.gg/example',requestedAt:Date.now()-10000,pingType:'none'});
+ const client={user:{id:'bot'},channels:{fetch:async()=>({guildId,send:async()=>{sent++;throw Error('unexpected send');}})}};
+ try{
+  store.flushStore=async name=>{assert.equal(name,'sponsoredQueue');assert.equal(queue.state(guildId).items[0].status,'posting');throw Error('offline');};
+  await queue.tickGuild(client,guildId);
+  assert.equal(sent,0);
+  assert.equal(queue.state(guildId).items.find(x=>x.id===item.id).status,'queued');
+ }finally{store.flushStore=original;}
 });
