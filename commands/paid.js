@@ -41,6 +41,7 @@ function normalizeBookingInvite(input){
 const data=new SlashCommandBuilder().setName('paid').setDescription('Manage the sponsored advertising and giveaway queue')
  .addSubcommand(s=>pingOptions(common(s,'ad')))
  .addSubcommand(s=>giveawayOptions(s))
+ .addSubcommand(s=>s.setName('backup').setDescription('Confirm the sponsorship queue is saved in the database'))
  .addSubcommand(s=>s.setName('queue').setDescription('View all scheduled sponsorships privately').addIntegerOption(o=>o.setName('page').setDescription('Page number').setMinValue(1)))
  .addSubcommand(s=>s.setName('cancel').setDescription('Cancel a queued sponsorship').addIntegerOption(o=>o.setName('id').setDescription('Sponsorship ID').setRequired(true)))
  .addSubcommand(s=>s.setName('reschedule').setDescription('Change the earliest posting date of a queued booking')
@@ -61,6 +62,7 @@ module.exports={data,async execute(i){
   return i.reply({content:'**Combined sponsorship queue · page '+page+'/'+pages+'**\n'+(list.slice((page-1)*10,page*10).map(x=>'#'+x.position+' | ID '+x.id+' | '+x.kind+' | '+(x.tier||'standard')+' | '+x.server.replace(/[@<>]/g,'').slice(0,80)+' | '+x.status+' | <t:'+Math.floor(x.due/1000)+':F>').join('\n')||'Empty'),flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}});
  }
  await i.deferReply({flags:MessageFlags.Ephemeral});
+ if(sub==='backup'){const count=queue.state(guildId).items.length;return i.editReply('Sponsorship records: '+count+await queue.persist());}
  if(sub==='reschedule'){
   const id=i.options.getInteger('id',true),item=queue.state(guildId).items.find(x=>x.id===id);
   if(!item||item.status!=='queued')return i.editReply('Only queued bookings can be rescheduled.');
@@ -69,18 +71,18 @@ module.exports={data,async execute(i){
   if(!/^auto(?:matic)?$/i.test(date.trim())&&requestedAt<Date.now())return i.editReply('Choose a future posting date or type auto.');
   queue.change(guildId,id,{requestedAt,rescheduledBy:i.user.id,rescheduledAt:Date.now()});
   const entry=queue.schedule(queue.state(guildId)).find(x=>x.id===id);
-  await i.editReply('Booking #'+id+' updated. Position #'+entry.position+' · estimated posting <t:'+Math.floor(entry.due/1000)+':F>. Existing cooldowns still apply.');
+  await i.editReply('Booking #'+id+' updated. Position #'+entry.position+' · estimated posting <t:'+Math.floor(entry.due/1000)+':F>. Existing cooldowns still apply.'+await queue.persist());
   await queue.tickGuild(i.client,guildId);return;
  }
  if(sub==='link-ticket'){
   const id=i.options.getInteger('id',true),item=queue.state(guildId).items.find(x=>x.id===id);
   if(!item||item.status!=='queued')return i.editReply('Select an existing queued sponsorship.');
-  try{const ticketId=queue.ticketFor(guildId,item.buyerId,i.options.getChannel('ticket',true).id);queue.change(guildId,id,{ticketId});return i.editReply('Linked sponsorship #'+id+' to <#'+ticketId+'>. Future updates will be sent there.');}
+  try{const ticketId=queue.ticketFor(guildId,item.buyerId,i.options.getChannel('ticket',true).id);queue.change(guildId,id,{ticketId});return i.editReply('Linked sponsorship #'+id+' to <#'+ticketId+'>. Future updates will be sent there.'+await queue.persist());}
   catch(e){return i.editReply(e.message);}
  }
  if(sub==='cancel'){
   if(!queue.cancel(guildId,i.options.getInteger('id',true)))return i.editReply('Only queued sponsorships can be cancelled.');
-  await queue.refresh(i.client,guildId);await queue.notifyPositions(i.client,guildId);return i.editReply('Sponsorship cancelled and queue updated.');
+  const saved=await queue.persist();await queue.refresh(i.client,guildId);await queue.notifyPositions(i.client,guildId);return i.editReply('Sponsorship cancelled and queue updated.'+saved);
  }
  if(sub==='resolve'){
   const id=i.options.getInteger('id',true),x=queue.state(guildId).items.find(y=>y.id===id);
@@ -98,7 +100,7 @@ module.exports={data,async execute(i){
    if(x.giveawayId)giveaways.setWinners(guildId,x.giveawayId,[]);
    queue.change(guildId,id,{status:result==='retry'?'queued':'cancelled',giveawayId:null,error:null});
   }
-  await queue.refresh(i.client,guildId);await queue.notifyPositions(i.client,guildId);return i.editReply('Review resolved.');
+  const saved=await queue.persist();await queue.refresh(i.client,guildId);await queue.notifyPositions(i.client,guildId);return i.editReply('Review resolved.'+saved);
  }
  return executeBooking(i,sub);
 }};
@@ -123,7 +125,7 @@ async function executeBooking(i,sub){
  let ticketId;try{ticketId=queue.ticketFor(guildId,buyer.id,i.options.getChannel('ticket')?.id,i.channelId);}catch(e){return i.editReply(e.message);}
  const item=queue.add(guildId,{ticketId,tier,kind:sub,buyerId:buyer.id,server:i.options.getString('server',true),body:i.options.getString(sub==='ad'?'ad':'prize',true),invite,requestedAt,pingType:i.options.getString('ping')||'none',pingRoleId:i.options.getRole('ping_role')?.id||null,durationMs,winnerCount:sub==='giveaway'?(i.options.getInteger('winners')||1):1,channelIdOverride});
  const entry=queue.schedule(queue.state(guildId)).find(x=>x.id===item.id);
- await i.editReply('Sponsorship **#'+item.id+'** added at position **#'+entry.position+'**. Estimated publication <t:'+Math.floor(entry.due/1000)+':F>. '+(ticketId?'Ticket: <#'+ticketId+'>.':'No unique marketplace ticket found; use /paid link-ticket to link one.'));
+ await i.editReply('Sponsorship **#'+item.id+'** added at position **#'+entry.position+'**. Estimated publication <t:'+Math.floor(entry.due/1000)+':F>. '+(ticketId?'Ticket: <#'+ticketId+'>.':'No unique marketplace ticket found; use /paid link-ticket to link one.')+await queue.persist());
  await queue.tickGuild(i.client,guildId);
 }
 module.exports.giveawayOptions=giveawayOptions;
