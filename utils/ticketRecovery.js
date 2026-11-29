@@ -6,19 +6,19 @@ const serverScope=require('./serverScope');
 const USER_ID=/^\d{16,22}$/;
 
 function topicFor({type,userId,orderId=null}){
-    if(!['support','management','report','order'].includes(type) || !USER_ID.test(String(userId)))
+    if(!['support','management','report','marketplace','order'].includes(type) || !USER_ID.test(String(userId)))
         throw Error('Invalid ticket metadata');
     return 'ASTRA-TICKET:v1|type='+type+'|opener='+userId+
         (orderId!=null?'|order='+String(orderId).replace(/[^0-9]/g,'').slice(0,18):'');
 }
 function parseTopic(topic){
-    const match=String(topic||'').match(/^ASTRA-TICKET:v1\|type=(support|management|report|order)\|opener=(\d{16,22})(?:\|order=(\d{1,18}))?$/);
+    const match=String(topic||'').match(/^ASTRA-TICKET:v1\|type=(support|management|report|marketplace|order)\|opener=(\d{16,22})(?:\|order=(\d{1,18}))?$/);
     return match?{type:match[1],userId:match[2],orderId:match[3]||null}:null;
 }
 function allowedParent(channel,cfg,type){
     const parent=String(channel?.parentId||channel?.parent?.id||'');
     if(!parent)return false;
-    if(type==='management'||type==='report')return parent===special.CATEGORY_ID;
+    if(special.TYPES[type])return parent===special.CATEGORY_ID;
     if(type==='support')return parent===String(cfg.ticketCategoryId||'');
     return [...Object.values(orders.CATEGORY_BY_SERVICE),cfg.orderCategoryId]
         .some(id=>id && String(id)===parent);
@@ -35,6 +35,7 @@ function botCard(messages,channelId,botId){
            !text.includes('ticket_close_instant_'+channelId))continue;
         let type=null;
         if(/Report a User Ticket/i.test(text))type='report';
+        else if(/Marketplace Ticket/i.test(text))type='marketplace';
         else if(/Management Ticket/i.test(text))type='management';
         else if(/Support Ticket/i.test(text))type='support';
         else if(/Order #\d+/i.test(text))type='order';
@@ -71,7 +72,7 @@ async function recoverTicket(guildId,channelId,client,cfg={},channelHint=null){
         }
     }
     if(!meta || !allowedParent(channel,cfg,meta.type))return null;
-    const roles=meta.type==='management'||meta.type==='report'
+    const roles=special.TYPES[meta.type]
         ?special.TYPES[meta.type].roleIds
         :meta.type==='support'?['1497415634915561603']
         :[...new Set([...(cfg.ticketStaffRoleIds||[]),...(cfg.staffRoleIds||[])])];
