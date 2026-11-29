@@ -5,6 +5,7 @@ const {isExecutive}=require('../utils/env');
 const {isOwner}=require('../utils/ownership');
 const {makeCard,COLORS}=require('../utils/visualSystem');
 const ops=require('../utils/staffOperations');
+const {chapterText}=require('../utils/handbookChapters');
 
 const DESIGN_TEAM='1566227474688381088';
 const SUPPORT_TEAM='1497415634915561603';
@@ -249,7 +250,7 @@ const WORKFLOW={
  ]
 };
 
-const SECTIONS={intro:'Overview',first:'Getting started',daily:'Daily operations',workflow:'Practical workflows',commands:'Command reference',note:'Policies & escalation'};
+const SECTIONS={intro:'Overview',first:'Getting started',daily:'Daily operations',workflow:'Practical workflows',standards:'Detailed operating standards',scenarios:'Real-world scenarios',checklist:'Operational checklists',commands:'Command reference',note:'Policies & escalation'};
 const sectionKeys=Object.keys(SECTIONS);
 const format=steps=>steps.map((step,i)=>String(i+1).padStart(2,'0')+'. '+step).join('\n\n');
 function sectionText(role,section,available,record){
@@ -257,7 +258,12 @@ function sectionText(role,section,available,record){
   if(custom)return custom;
   if(section==='first'||section==='daily')return format(g[section]);
   if(section==='workflow')return format(WORKFLOW[role]);
-  if(section==='commands')return lines(g.commands,available)||'No matching commands are currently installed.';
+  if(section==='commands'){
+    const definitions=new Map(directoryEntries(available).map(e=>[e.name,e.desc]));
+    return [...new Set([...g.commands,'/handbook','/staff hub','/staff tasks list','/staff tasks view','/staff tasks complete','/training start','/training quiz','/training progress',...(['manager','hr','executive'].includes(role)?['/staff dashboard','/staff roster','/training results','/training averages']:[]),...(['manager','executive'].includes(role)?['/staff tasks assign','/staff tasks review','/staff tasks queue','/staff onboard']:[]),...(role==='executive'?['/training bank list','/training bank add','/training bank edit','/training bank remove','/training wave publish','/training wave open','/training wave close']:[])])].filter(cmd=>definitions.has(cmd)).map(cmd=>'**'+cmd+'** — '+(definitions.get(cmd)||'See the command options in Discord.')).join('\n\n')||'No matching commands are currently installed.';
+  }
+  const extra=chapterText(role,section);
+  if(extra)return extra;
   return g[section];
 }
 function id(i,action,...args){return ['hb',i.user.id,action,...args].join(':');}
@@ -274,29 +280,58 @@ function home(i,cfg,roles){
  options.push({label:'Staff command directory',value:'directory',description:'Browse installed commands and descriptions'});
  return makeCard(cfg,{title:'Staff Handbook Library',subtitle:'ASTRA CUSTOMS  /  KNOWLEDGE CENTRE',bannerKey:'guidelines',ephemeral:true,
  intro:'Everything you need to operate confidently at Astra Customs. Select your department below to get started.',
- details:['**Your reference library**\n'+allowed.map(r=>'• '+GUIDE[r].label).join('\n'),'**Inside each guide**\nOverview, onboarding, daily responsibilities, workflows, commands and escalation policies.'],
+ details:['**Your reference library**\n'+allowed.map(r=>'• '+GUIDE[r].label).join('\n'),'**Inside each guide**\nNine chapters: onboarding, daily operations, detailed standards, practical workflows, real-world scenarios, checklists, commands and escalation policies. Use Next and Previous to read every page.'],
  note:'Handbooks are independent of Academy quizzes. Staff can return anytime; executives can edit sections directly.',
  rows:[select(i,'team','Choose your handbook',options)]});
 }
-function guideCard(cfg,key,available,record={version:1,sections:{}},section='intro',i=null){
+// Preserve every character in a chapter. Prefer paragraph boundaries, then
+// newlines/words; hard-split only unbroken strings. Leave ample room for the
+// branded header, footer, page indicator and interactive controls.
+const PAGE_TEXT_LIMIT=1450;
+function paginateText(text,limit=PAGE_TEXT_LIMIT){
+ const source=String(text??'');
+ if(!Number.isInteger(limit)||limit<32)throw Error('Invalid handbook page limit.');
+ if(!source)return ['No content has been added to this section.'];
+ let remaining=source,pages=[];
+ while(remaining.length>limit){
+  const candidates=[remaining.lastIndexOf('\n\n',limit-2)+2,remaining.lastIndexOf('\n',limit-1)+1,remaining.lastIndexOf(' ',limit-1)+1];
+  let cut=candidates.find(n=>n>=Math.floor(limit*0.5)&&n<=limit)||limit;
+  // Avoid splitting a Unicode surrogate pair.
+  if(/[\uD800-\uDBFF]/.test(remaining[cut-1])&&/[\uDC00-\uDFFF]/.test(remaining[cut]))cut--;
+  pages.push(remaining.slice(0,cut));remaining=remaining.slice(cut);
+ }
+ if(remaining)pages.push(remaining);
+ return pages;
+}
+function bookPages(role,available,record){
+ return sectionKeys.flatMap(section=>{
+  const chunks=paginateText(sectionText(role,section,available,record));
+  return chunks.map((text,index)=>({section,index,count:chunks.length,text}));
+ });
+}
+function guideCard(cfg,key,available,record={version:1,sections:{}},section='intro',i=null,page=0){
  const guide=GUIDE[key];if(!guide||!sectionKeys.includes(section))throw Error('Unknown handbook section.');
+ const all=bookPages(key,available,record);
+ const sectionPages=all.filter(p=>p.section===section);
+ const local=Number.isSafeInteger(Number(page))?Math.max(0,Math.min(sectionPages.length-1,Number(page))):0;
+ const current=sectionPages[local],global=all.indexOf(current),prev=all[Math.max(0,global-1)],next=all[Math.min(all.length-1,global+1)];
  const rows=[];
  let status='';
  if(i){
   const ack=ops.progress(i.guildId,i.user.id,key).acknowledged;
   status=ack?'Acknowledged':'Not acknowledged';
-  rows.push(select(i,'section','Jump to a section',sectionKeys.map(k=>({label:SECTIONS[k],value:k,default:k===section})),key));
-  const index=sectionKeys.indexOf(section);
-  const buttons=[button(i,'Library','home'),button(i,'Previous','page',[key,sectionKeys[Math.max(0,index-1)]],ButtonStyle.Secondary,index===0),
-   button(i,'Next','page',[key,sectionKeys[Math.min(sectionKeys.length-1,index+1)]],ButtonStyle.Primary,index===sectionKeys.length-1),
-   button(i,ack?'Acknowledged':'Acknowledge','ack',[key,section,record.version],ButtonStyle.Success,ack)];
-  if(section!=='commands'&&require('../utils/staffUI').canEditDocs(i))buttons.push(button(i,'Edit section','edit',[key,section,record.version]));
+  rows.push(select(i,'section','Jump to a chapter',sectionKeys.map((k,index)=>({label:String(index+1).padStart(2,'0')+' · '+SECTIONS[k],value:k,description:all.filter(p=>p.section===k).length+' page(s)',default:k===section})),key));
+  const buttons=[button(i,'Library','home'),button(i,'Previous','page',[key,prev.section,prev.index],ButtonStyle.Secondary,global===0),
+   button(i,'Next','page',[key,next.section,next.index],ButtonStyle.Primary,global===all.length-1),
+   button(i,ack?'Acknowledged':'Acknowledge','ack',[key,section,record.version,local],ButtonStyle.Success,ack)];
+  if(section!=='commands'&&require('../utils/staffUI').canEditDocs(i))buttons.push(button(i,'Edit chapter','edit',[key,section,record.version,local]));
   rows.push(row(...buttons));
  }
- return makeCard(cfg,{title:guide.label,subtitle:'REFERENCE GUIDE  /  VERSION '+record.version+'  /  '+(sectionKeys.indexOf(section)+1)+' OF '+sectionKeys.length,
- bannerKey:guide.bannerKey,accentColor:guide.accent,ephemeral:true,intro:'## '+SECTIONS[section],
- details:[sectionText(key,section,available,record)],
- note:(status?'**Guide status:** '+status+'\n':'')+'Staff resources: /staff hub · /staff tasks list\nTerms: https://astra-customs-terms.vercel.app/',rows});
+ return makeCard(cfg,{title:guide.label,subtitle:'REFERENCE GUIDE  /  VERSION '+record.version+'  /  PAGE '+(global+1)+' OF '+all.length,
+ bannerKey:guide.bannerKey,accentColor:guide.accent,ephemeral:true,
+ intro:'## '+String(sectionKeys.indexOf(section)+1).padStart(2,'0')+' · '+SECTIONS[section]+'\nChapter page '+(local+1)+' of '+sectionPages.length,
+ details:[current.text],
+ note:(status?'**Guide status:** '+status+'\n':'')+'Use Previous / Next to continue · Staff resources: /staff hub\nTerms: https://astra-customs-terms.vercel.app/',rows});
 }
 function directoryEntries(available){
  const result=[];
@@ -322,7 +357,7 @@ function portalDirectory(cfg,available,i,page=0){
 function denied(i,content){return i.reply({content,flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}});}
 function update(i,payload){return i.update({...payload,flags:MessageFlags.IsComponentsV2});}
 async function handle(i){
- const [prefix,owner,action,role,section,version]=String(i.customId||'').split(':');
+ const [prefix,owner,action,role,section,version,offset]=String(i.customId||'').split(':');
  if(prefix!=='hb'||owner!==i.user.id)return denied(i,'Open your own /handbook library to use these controls.');
  const cfg=config.getConfig(i.guildId),roles=memberStatus(i,cfg),ui=require('../utils/staffUI');
  if(!roles.internal)return denied(i,'The handbook library is only available to Astra Customs team members.');
@@ -335,7 +370,8 @@ async function handle(i){
  const part=action==='team'?'intro':action==='section'?i.values?.[0]:section;
  if(!sectionKeys.includes(part))return denied(i,'That handbook section does not exist.');
  const record=ops.handbook(i.guildId,team);
- const render=()=>guideCard(cfg,team,available,ops.handbook(i.guildId,team),part,i);
+ const page=action==='page'?Number(version||0):Number(offset||0);
+ const render=()=>guideCard(cfg,team,available,ops.handbook(i.guildId,team),part,i,page);
  if(['team','section','page'].includes(action))return update(i,render());
  if(action==='ack'){
   if(Number(version)!==record.version)return denied(i,'The handbook changed. Reopen /handbook and review the current version.');
@@ -346,16 +382,17 @@ async function handle(i){
  if(!ui.canEditDocs(i))return denied(i,'Only configured executives and ownership may edit handbooks.');
  if(Number(version)!==record.version)return denied(i,'The handbook changed. Reopen /handbook before editing.');
  if(action==='edit'){
-  const field=new TextInputBuilder().setCustomId('text').setLabel('Replacement text (blank restores default)').setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(1600);
+  const field=new TextInputBuilder().setCustomId('text').setLabel('Replacement text (blank restores default)').setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(4000);
   const existing=sectionText(team,part,available,record);
-  if(existing&&existing.length<=1600)field.setValue(existing);
-  return i.showModal(new ModalBuilder().setCustomId(id(i,'save',team,part,record.version)).setTitle('Edit '+SECTIONS[part]).addComponents(row(field)));
+  if(existing&&existing.length<=4000)field.setValue(existing);
+  else if(existing)return denied(i,'This chapter is too large for the Discord editor. Ask an executive to update the source chapter rather than overwriting it with a partial copy.');
+  return i.showModal(new ModalBuilder().setCustomId(id(i,'save',team,part,record.version,page)).setTitle('Edit '+SECTIONS[part]).addComponents(row(field)));
  }
  const text=i.fields.getTextInputValue('text').trim();
  ops.editHandbook(i.guildId,team,part,text||null,i.user.id);
  return i.reply(render());
 }
-module.exports={GUIDE,memberStatus,guideCard,directoryCard,paths,availablePaths,home,handle,portalDirectory,
+module.exports={SECTIONS,paginateText,bookPages,GUIDE,memberStatus,guideCard,directoryCard,paths,availablePaths,home,handle,portalDirectory,
  data:new SlashCommandBuilder().setName('handbook').setDescription('Open the private Astra Customs handbook library.'),
  async execute(i){
   const cfg=config.getConfig(i.guildId),roles=memberStatus(i,cfg);
