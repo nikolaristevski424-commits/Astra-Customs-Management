@@ -19,7 +19,7 @@ test('forum tags are mapped to actual tag IDs and unknown specialties require a 
  assert.throws(()=>portfolio.forumTags(parent,'Testing'),/Choose at least one/);
 });
 test('paid command has scheduling and ownership review operations',()=>{
- assert.deepEqual(paid.data.toJSON().options.map(x=>x.name),['ad','giveaway','queue','cancel','resolve']);
+ assert.deepEqual(paid.data.toJSON().options.map(x=>x.name),['ad','giveaway','queue','cancel','link-ticket','resolve']);
 });
 
 test('priority takes the next regular slot without skipping cooldown',()=>{
@@ -75,4 +75,35 @@ test('upgrade commands allow searchable existing booking IDs',()=>{
  assert.equal(priority.data.toJSON().options[0].autocomplete,true);
  assert.equal(instant.data.toJSON().options[0].name,'post');
  assert.equal(instant.data.toJSON().options[0].options[0].autocomplete,true);
+});
+
+test('ticket routing is restricted to the buyer and marketplace category',()=>{
+ const tickets=require('../utils/tickets'),special=require('../utils/specialTickets'),recovery=require('../utils/ticketRecovery');
+ const original={get:tickets.get,list:tickets.list};
+ const buyer='123456789012345678',records=[{channelId:'ticket1',type:'marketplace',userId:buyer},{channelId:'ticket2',type:'report',userId:buyer},{channelId:'ticket3',type:'marketplace',userId:'other'}];
+ try{
+  tickets.get=(g,id)=>records.find(x=>x.channelId===id);tickets.list=()=>records;
+  assert.equal(queue.ticketFor('guild',buyer),'ticket1');
+  assert.throws(()=>queue.ticketFor('guild',buyer,'ticket2'),/marketplace/);
+  assert.throws(()=>queue.ticketFor('guild',buyer,'ticket3'),/marketplace/);
+  assert.equal(recovery.parseTopic(recovery.topicFor({type:'marketplace',userId:buyer})).type,'marketplace');
+  assert.equal(recovery.allowedParent({parentId:special.CATEGORY_ID},{},'marketplace'),true);
+  assert.deepEqual(special.TYPES.marketplace.roleIds,special.TYPES.management.roleIds);
+ }finally{tickets.get=original.get;tickets.list=original.list;}
+});
+test('upward and downward notifications are color coded',()=>{
+ const item={id:1,kind:'ad',server:'Example',invite:'https://discord.gg/example'};
+ const cfg={brandName:'Astra Customs'};
+ const event={previous:{position:3,due:1000},current:{position:1,due:2000,tier:'priority'}};
+ const up=queue.queueNoticePayload(cfg,item,event).embeds[1].toJSON();
+ assert.equal(up.color,0x28a88e);assert.match(up.description,/Moved up/);
+ const down=queue.queueNoticePayload(cfg,item,{previous:event.current,current:{position:4,due:3000,tier:'standard'}}).embeds[1].toJSON();
+ assert.equal(down.color,0xde6571);assert.match(down.description,/Moved down/);
+});
+test('instant posting tomorrow resets all regular dates from its actual ping',()=>{
+ const t=Date.UTC(2026,11,1,18),next=Date.UTC(2026,11,2,6);
+ const items=[{id:1,status:'queued',requestedAt:t,pingType:'here'},{id:2,status:'queued',requestedAt:t,pingType:'everyone',tier:'instant'}];
+ const before=queue.schedule({items:[items[0]],lastPostedAt:t,lastPing:'here'},t);
+ const after=queue.schedule({items,lastPostedAt:t,lastPing:'here'},t);
+ assert.equal(after[0].due,next);assert.equal(after[1].due,next+5*DAY);assert.ok(after[1].due>before[0].due);
 });
