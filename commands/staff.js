@@ -25,7 +25,7 @@ function isTargetTeam(roles,team){return Boolean(roles[team]||(team==='executive
 module.exports={
  data:new SlashCommandBuilder().setName('staff').setDescription('Astra employee workspace, onboarding, tasks and management records.')
  .addSubcommand(s=>s.setName('hub').setDescription('Open your personal staff workspace'))
- .addSubcommand(s=>s.setName('profile').setDescription('View staff training, shifts, work and tasks').addUserOption(o=>userOption(o)))
+ .addSubcommand(s=>s.setName('profile').setDescription('View staff training, work and tasks').addUserOption(o=>userOption(o)))
  .addSubcommand(s=>s.setName('onboard').setDescription('Management: assign onboarding to an existing team member')
    .addUserOption(o=>userOption(o,true)).addStringOption(o=>ui.roleOption(o))
    .addBooleanOption(o=>o.setName('notify').setDescription('Send a private onboarding message (default: yes)')))
@@ -110,11 +110,11 @@ module.exports={
     const p=ops.progress(g,target.id,team);
     await i.reply(ui.card(cfg,'Onboarding Assigned','<@'+target.id+'> · '+GUIDE[team].label,
       ['**Read:** /handbook '+team,'**Acknowledge:** /handbook acknowledge team:'+team+' version:'+p.version,
-       '**Training:** /training start team:'+team+' then /training quiz team:'+team,
+       '**Independent Academy:** /training start team:'+team,
        '**Status:** '+ui.statusText(p)],
       'No Discord roles or payment permissions were changed.'));
     if(i.options.getBoolean('notify')!==false){
-     const sent=await target.send({content:'Welcome to Astra Customs! You have been assigned '+GUIDE[team].label+' onboarding. In the Astra server, run /training start team:'+team+' to begin. Your handbook and assessment are private.',allowedMentions:{parse:[]}}).then(()=>true).catch(()=>false);
+     const sent=await target.send({content:'Welcome to Astra Customs! You have been assigned '+GUIDE[team].label+' onboarding. In the Astra server, run /handbook '+team+' for your reference guide. Academy assessments are separate; use /training start team:'+team+' to check availability.',allowedMentions:{parse:[]}}).then(()=>true).catch(()=>false);
      return i.followUp({content:sent?'Private onboarding notice sent.':'Onboarding saved, but DMs are unavailable. Ask the member to run /training start.',flags:MessageFlags.Ephemeral});
     }
     return;
@@ -139,8 +139,7 @@ module.exports={
     }
     const allTasks=ops.tasks(g),onboarding=members.flatMap(([id,m])=>Object.keys(m.onboarding||{}).map(team=>ops.progress(g,id,team)));
     return i.reply(ui.card(cfg,'Staff Operations Dashboard','**'+members.length+'** members with workspace records',
-     ['**Training assignments**\n'+onboarding.filter(p=>p.complete).length+' completed / '+onboarding.length+' assigned',
-      '**Shifts**\n'+members.filter(([,m])=>m.activeShift).length+' active · '+ui.duration(members.reduce((sum,[,m])=>sum+(m.shifts||[]).reduce((n,s)=>n+s.durationMs,0),0))+' recorded',
+     ['**Onboarding guide acknowledgements**\n'+onboarding.filter(p=>p.complete).length+' completed / '+onboarding.length+' assigned',
       '**Tasks**\n'+allTasks.filter(t=>!closed(t)).length+' open · '+allTasks.filter(t=>t.status==='submitted').length+' awaiting review · '+allTasks.filter(t=>t.status==='completed').length+' completed',
       '**Overdue open tasks:** '+allTasks.filter(t=>!closed(t)&&t.dueAt&&t.dueAt<Date.now()).length],
      'Counts reflect recorded operations, not attendance, productivity, or eligibility for promotions.'));
@@ -154,10 +153,9 @@ module.exports={
    const open=p.tasks.filter(t=>!closed(t));
    return i.reply(ui.card(cfg,sub==='hub'?'My Staff Workspace':'Staff Profile','<@'+target.id+'>',
     ['**Training and handbook status**\n'+(activeRoles.map(team=>team+' · '+ui.statusText(p.training.find(x=>x.role===team))).join('\n')||'No recorded team training.'),
-     '**Work records**\n'+assignedTickets+' open claimed tickets · '+assignedOrders+' open assigned orders\n'+p.shiftCount+' completed shifts · '+ui.duration(p.totalMs)+' recorded',
-     '**Current shift:** '+(p.activeShift?p.activeShift.role+' · '+ui.duration(Date.now()-p.activeShift.startedAt):'Not on shift'),
+     '**Work records**\n'+assignedTickets+' open claimed tickets · '+assignedOrders+' open assigned orders',
      '**Open tasks**\n'+(open.slice(0,6).map(taskLine).join('\n')||'No open tasks.')],
-     '/staff tasks list · /shift status · /training progress · /handbook directory. Statistics are informational, not automatic performance grades.'));
+     '/staff tasks list · /training progress · /handbook directory. Statistics are informational, not automatic performance grades.'));
   }catch(e){return ui.expectedError(i,e);}
  }
 };

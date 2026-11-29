@@ -4,7 +4,9 @@ const ops=require('../utils/staffOperations');
 const {GUIDE}=require('../commands/handbook');
 const training=require('../commands/training');
 const staff=require('../commands/staff');
-const shift=require('../commands/shift');
+const waves=require('../utils/academyWaves');
+const handbook=require('../commands/handbook');
+const ui=require('../utils/staffUI');
 const config=require('../utils/config');
 const {MessageFlags,Collection}=require('discord.js');
 const G='staff-ops-test-'+Date.now(),U='123456789012345678',A='123456789012345679',B='123456789012345680';
@@ -28,20 +30,35 @@ test('onboarding, handbook revisions and acknowledgement require current version
  assert.equal(ops.progress(G,U,'designer').acknowledged,true);
  assert.equal(ops.handbook(G,'designer').sections.daily,'A revised routine.');
 });
-test('quiz is resumable, isolated to the member and cannot replay answers',()=>{
- const a=ops.startQuiz(G,U,'designer',5);
- assert.equal(ops.startQuiz(G,U,'designer',5).token,a.token);
- assert.throws(()=>ops.answer(G,B,'designer',a.token,0,true),/no longer active/);
- let result=ops.answer(G,U,'designer',a.token,0,true);
- assert.equal(result.index,1);
- assert.throws(()=>ops.answer(G,U,'designer',a.token,0,true),/no longer active/);
- for(let index=1;index<5;index++)result=ops.answer(G,U,'designer',a.token,index,index!==4);
- assert.equal(result.done,true);assert.equal(result.score,4);assert.equal(result.passed,true);
- assert.equal(ops.progress(G,U,'designer').complete,true);
- assert.throws(()=>ops.startQuiz(G,U,'designer',5),/already passed/);
+test('published waves are independent of handbooks and draft edits, and resume safely',()=>{
+ const defaults=training.questions('designer');
+ const w=waves.publish(G,'designer',defaults,'November wave',80,A);
+ const active=waves.start(G,'designer',U);
+ assert.equal(waves.start(G,'designer',U).token,active.token);
+ assert.throws(()=>waves.answer(G,'designer',B,active.token,0,1),/no longer active/);
+ waves.edit(G,'designer',defaults,'edit',1,['New question',['A1','B1','C1'],0]);
  ops.editHandbook(G,'designer','daily',null,A);
- assert.equal(ops.progress(G,U,'designer').complete,false);
- assert.notEqual(ops.startQuiz(G,U,'designer',5).token,a.token);
+ assert.equal(waves.select(G,'designer').questions[0][0],defaults[0][0]);
+ waves.answer(G,'designer',U,active.token,0,defaults[0][2]);
+ assert.throws(()=>waves.answer(G,'designer',U,active.token,0,1),/no longer active/);
+ waves.setOpen(G,'designer',false,A);
+ assert.throws(()=>waves.answer(G,'designer',U,active.token,1,0),/closed/);
+ waves.setOpen(G,'designer',true,A);
+ let result;
+ for(let j=1;j<5;j++)result=waves.answer(G,'designer',U,active.token,j,defaults[j][2]);
+ assert.equal(result.score,5);assert.equal(result.passed,true);
+ assert.throws(()=>waves.start(G,'designer',U),/already completed/);
+ waves.setOpen(G,'designer',false,A);
+ const w2=waves.publish(G,'designer',defaults,'Second wave',80,A);
+ assert.notEqual(w.id,w2.id);
+ assert.equal(w2.questions[0][0],'New question');
+ const next=waves.start(G,'designer',U);
+ for(let j=0;j<5;j++)waves.answer(G,'designer',U,next.token,j,(next.questions[j][2]+1)%3);
+ assert.equal(waves.person(G,'designer',U).average,50);
+ assert.equal(waves.results(G,'designer',w.id).average,100);
+ assert.equal(waves.results(G,'designer',w2.id).average,0);
+ assert.equal(waves.results(G,'designer',w.id).rows.length,1);
+ assert.equal(ops.progress(G,U,'designer').acknowledged,false);
 });
 test('task review protects ownership and supports revision, approval and audit',()=>{
  const t=ops.assignTask(G,A,U,'Finish a banner','Upload final QC screenshots',Date.now()+3600000);
@@ -58,15 +75,6 @@ test('task review protects ownership and supports revision, approval and audit',
  assert.equal(ops.tasks(G+'-other',U).length,0);
  assert.ok(ops.read(G).audit.some(a=>a.action==='task.approve'));
 });
-test('shift records reject overlapping shifts and use exact elapsed time',()=>{
- ops.startShift(G,U,'designer',1000);
- assert.throws(()=>ops.startShift(G,U,'designer',2000),/active shift/);
- const closed=ops.endShift(G,U,U,'',61000);
- assert.equal(closed.durationMs,60000);
- assert.equal(ops.profile(G,U).totalMs,60000);
- assert.equal(ops.profile(G,U).activeShift,null);
- assert.throws(()=>ops.endShift(G,U),/No active shift/);
-});
 test('all eight training teams have five questions and valid choices',()=>{
  for(const role of ops.ROLES){
   assert.ok(GUIDE[role]);
@@ -75,8 +83,8 @@ test('all eight training teams have five questions and valid choices',()=>{
   for(const q of questions){assert.equal(q[1].length,3);assert.ok(q[2]>=0&&q[2]<3);}
  }
 });
-test('public customers cannot access training, shifts or staff dashboard',async()=>{
- for(const [cmd,sub,values] of [[training,'quiz',{team:'designer'}],[shift,'start',{team:'designer'}],[staff,'dashboard',{}]]){
+test('public customers cannot access training or staff dashboard',async()=>{
+ for(const [cmd,sub,values] of [[training,'quiz',{team:'designer'}],[staff,'dashboard',{}]]){
   const x=i(cmd,sub,{values});
   await cmd.execute(x);
   assert.equal(x.replies[0].flags,MessageFlags.Ephemeral);
@@ -85,12 +93,13 @@ test('public customers cannot access training, shifts or staff dashboard',async(
 });
 test('designer has private interactive quiz; wrong person or stale button cannot advance',async()=>{
  const guild=G+'-buttons';
+ waves.publish(guild,'designer',training.questions('designer'),'Test wave',80,A);
  const x=i(training,'quiz',{guildId:guild,roles:['1566227474688381088'],values:{team:'designer'}});
  await training.execute(x);
  const p=x.replies[0];
  assert.ok(p.flags & MessageFlags.IsComponentsV2);
  assert.ok(p.flags & MessageFlags.Ephemeral);
- const a=ops.progress(guild,U,'designer').active;
+ const a=waves.select(guild,'designer').active[U];
  const button='academy:designer:'+a.token+':0:1';
  const wrong=i(training,'quiz',{guildId:guild,id:B,roles:['1566227474688381088']});
  wrong.customId=button;
@@ -98,17 +107,31 @@ test('designer has private interactive quiz; wrong person or stale button cannot
  assert.match(wrong.replies[0].content,/no longer active/);
  x.customId=button;
  await training.handleAnswer(x);
- assert.equal(ops.progress(guild,U,'designer').active.index,1);
+ assert.equal(waves.select(guild,'designer').active[U].index,1);
  await training.handleAnswer(x);
  assert.match(x.replies.at(-1).content,/no longer active/);
 });
-test('LOA role blocks shift start and designer cannot view another employee profile',async()=>{
- const x=i(shift,'start',{roles:['1566227474688381088','1507411048167112724'],values:{team:'designer'}});
- await shift.execute(x);
- assert.match(x.replies[0].content,/on LOA/);
+test('designer cannot view another employee profile or quiz scores',async()=>{
  const y=i(staff,'profile',{roles:['1566227474688381088'],values:{member:{id:B}}});
  await staff.execute(y);
  assert.match(y.replies[0].content,/Only HR and management/);
+ const q=i(training,'results',{roles:['1566227474688381088'],values:{team:'designer'}});
+ await training.execute(q);
+ assert.match(q.replies[0].content,/Only HR and management/);
+});
+test('ordinary managers and administrators cannot change handbooks or quiz banks',async()=>{
+ const previous=process.env.MANAGER_ROLE_IDS;
+ process.env.MANAGER_ROLE_IDS='111111111111111111';
+ try{
+  const manager=i(handbook,'edit',{roles:['111111111111111111'],values:{team:'designer',section:'daily',text:'No'}});
+  await handbook.execute(manager);
+  assert.match(manager.replies[0].content,/Only configured executives/);
+  const q=i(training,'list',{roles:['111111111111111111'],group:'bank',values:{team:'designer'}});
+  await training.execute(q);
+  assert.match(q.replies[0].content,/Only configured executives/);
+  manager.member.permissions.has=()=>true;
+  assert.equal(ui.canEditDocs(manager),false);
+ }finally{if(previous===undefined)delete process.env.MANAGER_ROLE_IDS;else process.env.MANAGER_ROLE_IDS=previous;}
 });
 test('staff hub renders with existing order/ticket stores without assigning new permissions',async()=>{
  const x=i(staff,'hub',{guildId:G+'-hub',roles:['1566227474688381088']});
