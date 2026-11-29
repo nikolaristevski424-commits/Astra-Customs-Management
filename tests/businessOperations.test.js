@@ -83,10 +83,10 @@ test('partnership and sponsored ad send to the configured channel with appropria
    const result=await partner.send(interaction,{title:'Partnership',description:'New partner',invite:'https://discord.gg/example',
       mentionUsers:['123456789012345678','987654321098765432'],ping:{content:'',parse:[],roles:[]},footer:'partnership'});
    assert.equal(result.message.channelId,channelId);
-   assert.match(captured[0].content,/<@123456789012345678>/);
-   assert.match(captured[0].content,/<@987654321098765432>/);
+   assert.match(JSON.stringify(captured[0].components),/<@123456789012345678>/);
+   assert.match(JSON.stringify(captured[0].components),/<@987654321098765432>/);
    assert.equal(captured[0].allowedMentions.parse.length,0);
-   assert.equal(captured[0].components[0].components[0].data.url,'https://discord.gg/example');
+   assert.equal((captured[0].components.at(-1).toJSON?.()||captured[0].components.at(-1)).components[0].url,'https://discord.gg/example');
  }finally{
    if(originalAd===undefined)delete process.env.PAID_AD_CHANNEL_ID;
    else process.env.PAID_AD_CHANNEL_ID=originalAd;
