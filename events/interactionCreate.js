@@ -1132,7 +1132,7 @@ async function handleModal(interaction) {
     }
 
     if (customId.startsWith('text_edit_')) {
-        if (!perms.isStaff(interaction.member, cfg)) {
+        if (!require('../utils/staffUI').canEditDocs(interaction)) {
             return interaction.reply({ content: 'You do not have permission to edit panel text.', ephemeral: true });
         }
         const type = customId.replace('text_edit_', '');
