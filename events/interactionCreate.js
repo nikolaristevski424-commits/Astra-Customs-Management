@@ -1006,6 +1006,7 @@ async function handleModal(interaction) {
         }
 
         let roleWarning = '';
+        let academyTeam = null;
         const configuredRoles=({
             staff:cfg.staffApplicationAcceptRoleId,
             designer:cfg.designerApplicationAcceptRoleId,
@@ -1017,7 +1018,20 @@ async function handleModal(interaction) {
         if (accepted && acceptedRoleIds.length) {
             try {
                 const member = await interaction.guild.members.fetch(applicantId);
-                await member.roles.add(acceptedRoleIds);
+                const updatedMember=await member.roles.add(acceptedRoleIds);
+                // Assign training only after the actual configured role was granted.
+                // This never grants additional permissions.
+                const team=type==='staff'?'support':type;
+                try{
+                    const roles=require('../commands/handbook').memberStatus({guild:interaction.guild,member:updatedMember,user:updatedMember.user},cfg);
+                    if(roles[team]){
+                        require('../utils/staffOperations').onboard(guildId,applicantId,team,interaction.user.id);
+                        academyTeam=team;
+                    }else roleWarning+=' Academy enrollment requires the correct team role.';
+                }catch(error){
+                    roleWarning+=' Role assigned, but Academy enrollment needs manual review.';
+                    console.error('[applications] Academy enrollment failed:',error.message);
+                }
             } catch (error) {
                 roleWarning = ' The decision was recorded, but one or more applicant roles could not be assigned.';
                 console.error('[applications] Could not assign accepted roles to applicant '+applicantId+':', error);
@@ -1049,7 +1063,7 @@ async function handleModal(interaction) {
                 embeds: [new EmbedBuilder()
                     .setColor(color)
                     .setTitle(`${appName} Application — ${status}`)
-                    .setDescription(`Your **${appName}** application to **${cfg.brandName || 'Astra Customs'}** was **${status.toLowerCase()}**.`)
+                    .setDescription(`Your **${appName}** application to **${cfg.brandName || 'Astra Customs'}** was **${status.toLowerCase()}**.`+(academyTeam?'\n\nWelcome to Astra Academy! In the server, run `/training start team:'+academyTeam+'` to begin your private onboarding.':''))
                     .addFields(
                         { name: 'Decision reason', value: reason },
                         { name: 'Reviewed by', value: reviewerMention, inline: true },
