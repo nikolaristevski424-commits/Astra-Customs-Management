@@ -1,5 +1,4 @@
 const store=require('./store');
-const {randomUUID}=require('node:crypto');
 const STORE='staffOperations';
 const ROLES=Object.freeze(['designer','support','moderator','hr','manager','partnership','qc','executive']);
 const empty=()=>({members:{},handbooks:{},tasks:{},audit:[],nextTaskId:1});
@@ -14,7 +13,7 @@ function mutate(guild,fn){
   return output;
 }
 function member(state,id){
-  return state.members[id]??=( {onboarding:{},training:{},acknowledgements:{},shifts:[],activeShift:null} );
+  return state.members[id]??=( {onboarding:{},training:{},acknowledgements:{}} );
 }
 function version(state,role){return state.handbooks[role]?.version||1;}
 function requireRole(role){if(!ROLES.includes(role))throw Error('Unknown team.');}
@@ -62,68 +61,16 @@ function onboard(guild,id,role,actor){
     return item;
   });
 }
-function startTraining(guild,id,role){
-  requireRole(role);
-  return mutate(guild,s=>{
-    const m=member(s,id);
-    const current=m.training[role]||{attempts:[]};
-    if(current.active?.version===version(s,role))return current;
-    current.startedAt=Date.now();current.active=null;
-    m.training[role]=current;
-    audit(s,id,'training.started',{role});
-    return current;
-  });
-}
-function startQuiz(guild,id,role,count){
-  requireRole(role);
-  if(!Number.isInteger(count)||count<1||count>20)throw Error('Invalid quiz length.');
-  return mutate(guild,s=>{
-    const m=member(s,id), t=m.training[role]??={attempts:[],startedAt:Date.now()};
-    const v=version(s,role);
-    if(t.active?.version===v)return t.active;
-    if(t.attempts.some(a=>a.passed&&a.version===v))throw Error('You have already passed this handbook version.');
-    t.active={token:randomUUID().replace(/-/g,''),version:v,index:0,score:0,count,startedAt:Date.now()};
-    return t.active;
-  });
-}
-function answer(guild,id,role,token,index,correct){
-  requireRole(role);
-  return mutate(guild,s=>{
-    const t=member(s,id).training[role],a=t?.active;
-    if(!a||a.token!==token||a.index!==index)throw Error('This question is no longer active. Run /training quiz to resume.');
-    if(a.version!==version(s,role))throw Error('The handbook changed. Restart the quiz to use its latest version.');
-    a.index++;if(correct)a.score++;
-    if(a.index<a.count)return{done:false,...a};
-    const result={version:a.version,score:a.score,count:a.count,passed:a.score/a.count>=0.8,completedAt:Date.now()};
-    t.attempts.push(result);t.attempts=t.attempts.slice(-50);t.active=null;
-    audit(s,id,'training.completed',{role,score:result.score,count:result.count,passed:result.passed,version:result.version});
-    return{done:true,...result};
-  });
-}
+// Legacy training and shift fields are retained on disk for historical data only.
 function progress(guild,id,role){
-  const s=read(guild),m=s.members[id]||{},v=version(s,role),t=m.training?.[role];
-  const pass=t?.attempts?.findLast(a=>a.passed&&a.version===v)||null;
-  const ack=m.acknowledgements?.[role]?.version===v;
-  return{version:v,acknowledged:ack,passed:!!pass,complete:ack&&!!pass,
-    assigned:!!m.onboarding?.[role],started:!!t,active:t?.active?.version===v?t.active:null,
-    lastAttempt:t?.attempts?.at(-1)||null};
-}
-function startShift(guild,id,role,now=Date.now()){
-  requireRole(role);
-  return mutate(guild,s=>{
-    const m=member(s,id);
-    if(m.activeShift)throw Error('You already have an active shift. End it first.');
-    m.activeShift={id:randomUUID(),role,startedAt:now};
-    audit(s,id,'shift.started',{role});return m.activeShift;
-  });
-}
-function endShift(guild,id,actor=id,reason='',now=Date.now()){
-  return mutate(guild,s=>{
-    const m=member(s,id);if(!m.activeShift)throw Error('No active shift found.');
-    const item={...m.activeShift,endedAt:now,durationMs:Math.max(0,now-m.activeShift.startedAt),endedBy:actor,reason:String(reason||'').slice(0,250)};
-    m.shifts.push(item);m.activeShift=null;audit(s,actor,'shift.ended',{userId:id,shiftId:item.id});
-    return item;
-  });
+ const s=read(guild),m=s.members[id]||{},v=version(s,role),t=m.training?.[role];
+ const academy=require('./academyWaves'),w=academy.select(guild,role);
+ const result=w?.attempts[id],active=w?.active[id];
+ const ack=m.acknowledgements?.[role]?.version===v;
+ return {version:v,acknowledged:ack,passed:!!result?.passed,complete:ack,
+  assigned:!!m.onboarding?.[role],started:!!t||!!result||!!active,
+  active:active||null,lastAttempt:result||t?.attempts?.at(-1)||null,
+  waveStatus:!w?'No published quiz':result?'Wave #'+w.id+' · '+Math.round(result.score/result.count*100)+'%':active?'Wave #'+w.id+' · In progress':academy.isOpen(w)?'Wave #'+w.id+' · Available':'Wave #'+w.id+' · Closed'};
 }
 function assignTask(guild,actor,id,title,description,dueAt=null){
   if(dueAt!==null&&(!Number.isFinite(dueAt)||dueAt<=Date.now()))throw Error('Deadline must be in the future.');
@@ -154,9 +101,8 @@ function changeTask(guild,id,actor,action,note=''){
 }
 function tasks(guild,id=null){return Object.values(read(guild).tasks).filter(t=>!id||t.assignee===id).sort((a,b)=>b.id-a.id);}
 function profile(guild,id){
-  const s=read(guild),m=s.members[id]||{},items=Object.values(s.tasks).filter(t=>t.assignee===id),shifts=m.shifts||[];
-  return {activeShift:m.activeShift||null,shiftCount:shifts.length,totalMs:shifts.reduce((sum,sh)=>sum+sh.durationMs,0),
-    recentShifts:shifts.slice(-5).reverse(),tasks:items,training:ROLES.map(role=>({role,...progress(guild,id,role)})),
+  const s=read(guild),m=s.members[id]||{},items=Object.values(s.tasks).filter(t=>t.assignee===id);
+  return {tasks:items,training:ROLES.map(role=>({role,...progress(guild,id,role)})),
     onboarding:m.onboarding||{}};
 }
-module.exports={ROLES,read,handbook,editHandbook,acknowledge,onboard,startTraining,startQuiz,answer,progress,startShift,endShift,assignTask,changeTask,tasks,profile};
+module.exports={ROLES,read,handbook,editHandbook,acknowledge,onboard,progress,assignTask,changeTask,tasks,profile};
