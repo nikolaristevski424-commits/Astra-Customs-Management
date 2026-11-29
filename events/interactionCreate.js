@@ -112,6 +112,11 @@ function supportTicketModal(){
 }
 
 async function handleSelect(interaction) {
+    if(interaction.customId==='sponsor_calculator_ping'){
+        const ping=interaction.values?.[0];
+        if(!['here','everyone'].includes(ping))return interaction.reply({content:'Choose a valid ping.',flags:MessageFlags.Ephemeral});
+        return interaction.update(require('../utils/sponsoredQueue').calculatorPayload(interaction.guildId,ping));
+    }
     if(interaction.customId==='astra_ticket_type'){
         if(!isTicketPanel(interaction.message,interaction.client?.user?.id))
             return interaction.reply({
@@ -136,6 +141,7 @@ async function handleSelect(interaction) {
 
 async function handleButton(interaction) {
     const { customId } = interaction;
+    if(customId==='sponsor_calculator')return interaction.reply({...require('../utils/sponsoredQueue').calculatorPayload(interaction.guildId),flags:MessageFlags.IsComponentsV2|MessageFlags.Ephemeral});
     if(customId.startsWith('academy:')) return require('../commands/training').handleAnswer(interaction);
     if(customId.startsWith('deadchat_vote_')||customId.startsWith('community_vote_')) return deadchatCmd.handleVote(interaction);
 
