@@ -204,11 +204,11 @@ function guideCard(cfg,key,available,record={version:1,sections:{}}){
   return makeCard(cfg,{title:guide.label,subtitle:'ASTRA CUSTOMS  /  INTERNAL PLAYBOOK  /  VERSION '+record.version,
     bannerKey:guide.bannerKey,accentColor:guide.accent,ephemeral:true,intro:record.sections.intro||guide.intro,
     details:[
-      '**01  /  FIRST SHIFT**\n'+(record.sections.first||format(guide.first)),
+      '**01  /  GETTING STARTED**\n'+(record.sections.first||format(guide.first)),
       '**02  /  DAY-TO-DAY OPERATIONS**\n'+(record.sections.daily||format(guide.daily)),
       '**03  /  COMMANDS FOR YOUR WORKFLOW**\n'+lines(guide.commands,available)
     ],
-    note:(record.sections.note||guide.note)+'\n\n**Full command catalog:** /handbook directory  ·  **Terms:** https://astra-customs-terms.vercel.app/'+'\n\n**Acknowledge this version:** /handbook acknowledge team:'+key+' version:'+record.version+'\n**Academy:** /training start team:'+key+'  ·  /staff hub  ·  /staff tasks list  ·  /shift start'});
+    note:(record.sections.note||guide.note)+'\n\n**Full command catalog:** /handbook directory  ·  **Terms:** https://astra-customs-terms.vercel.app/'+'\n\n**Acknowledge this version:** /handbook acknowledge team:'+key+' version:'+record.version+'\n**Staff resources:** /staff hub  ·  /staff tasks list'});
 }
 module.exports={GUIDE,memberStatus,guideCard,directoryCard,paths,availablePaths,
   data:new SlashCommandBuilder().setName('handbook')
@@ -225,10 +225,10 @@ module.exports={GUIDE,memberStatus,guideCard,directoryCard,paths,availablePaths,
     .addSubcommand(s=>s.setName('acknowledge').setDescription('Confirm you read a specific handbook version')
        .addStringOption(o=>o.setName('team').setDescription('Your team').setRequired(true).addChoices(...ops.ROLES.map(value=>({name:value,value}))))
        .addIntegerOption(o=>o.setName('version').setDescription('Version shown on the handbook').setRequired(true).setMinValue(1)))
-    .addSubcommand(s=>s.setName('edit').setDescription('Management: revise a handbook section or restore its default')
+    .addSubcommand(s=>s.setName('edit').setDescription('Executive-only: revise a handbook section or restore its default')
        .addStringOption(o=>o.setName('team').setDescription('Team handbook').setRequired(true).addChoices(...ops.ROLES.map(value=>({name:value,value}))))
        .addStringOption(o=>o.setName('section').setDescription('Section to revise').setRequired(true)
-          .addChoices({name:'Introduction',value:'intro'},{name:'First shift',value:'first'},{name:'Daily operations',value:'daily'},{name:'Escalation and notes',value:'note'}))
+          .addChoices({name:'Introduction',value:'intro'},{name:'Getting started',value:'first'},{name:'Daily operations',value:'daily'},{name:'Escalation and notes',value:'note'}))
        .addStringOption(o=>o.setName('text').setDescription('Replacement text; omit only when reset is true').setMaxLength(1600))
        .addBooleanOption(o=>o.setName('reset').setDescription('Restore this section to its built-in default'))),
   async execute(interaction){
@@ -243,18 +243,16 @@ module.exports={GUIDE,memberStatus,guideCard,directoryCard,paths,availablePaths,
           if(!ui.teamAccess(roles,role))return ui.deny(interaction);
           const entry=ops.acknowledge(interaction.guildId,interaction.user.id,role,interaction.options.getInteger('version',true));
           return interaction.reply(ui.card(cfg,'Handbook Acknowledged',GUIDE[role].label+' · Version '+entry.version,
-            ['**Recorded:** '+ui.timestamp(entry.at),'Next: /training quiz team:'+role],
+            ['**Recorded:** '+ui.timestamp(entry.at),'You can return to the guide anytime.'],
             'This records your acknowledgement of the handbook, not a new role or contract.'));
         }
-        if(!ui.canManage(roles))return ui.deny(interaction,'Only management may edit handbook content.');
-        if(['executive','manager','hr'].includes(role)&&!roles.executive&&!roles.ownership)
-          return ui.deny(interaction,'Only executives may edit senior-team handbooks.');
+        if(!ui.canEditDocs(interaction))return ui.deny(interaction,'Only configured executives and ownership may edit handbooks.');
         const reset=interaction.options.getBoolean('reset')===true,text=interaction.options.getString('text');
         if((reset&&text)||(!reset&&!text?.trim()))return ui.deny(interaction,'Provide replacement text or reset:true, not both.');
         const result=ops.editHandbook(interaction.guildId,role,interaction.options.getString('section',true),reset?null:text,interaction.user.id);
         return interaction.reply(ui.card(cfg,'Handbook Updated',GUIDE[role].label+' · New version '+result.version,
-           ['Previous acknowledgements and training passes remain recorded as history. Staff must acknowledge and pass the current version.'],
-           'The baseline quiz and command permissions remain unchanged. View the result with /handbook '+role+'.'));
+           ['The guide has been revised. Previous acknowledgements are retained; quiz results and published waves are unaffected.'],
+           'Assessment settings and command permissions remain unchanged. View the result with /handbook '+role+'.'));
       }catch(e){return ui.expectedError(interaction,e);}
     }
     if(key==='directory'){
