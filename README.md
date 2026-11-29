@@ -1,46 +1,20 @@
-## Astra Academy & Staff Operations
+## Astra Academy — assessment waves and independent handbooks
 
-Astra Academy adds an eight-team training and staff management workspace. All records
-use the existing Supabase-backed JSON store (new snapshot name: staffOperations).
-No new tables, dependencies or environment variables are required.
+The staff shift system has been removed. Existing historical shift records remain in storage, but are no longer shown or used. Tasks, onboarding, staff profiles, ticket and order workflows remain available.
 
-| Command | Purpose |
-| --- | --- |
-| /staff hub | Private personal dashboard: assigned orders, tickets, training, tasks and shifts |
-| /training start | Start a role-specific onboarding checklist |
-| /training quiz | Resume or take a five-question button-based baseline assessment; 80% passes |
-| /training progress | Check current handbook acknowledgement and quiz progress |
-| /handbook acknowledge | Record acknowledgement of the exact current handbook version |
-| /handbook edit | Management: revise or reset handbook sections; senior guides are executive-only |
-| /shift start, /shift end | Record elapsed shift time; no overlapping shifts or starts while on LOA |
-| /shift status, /shift active, /shift close | Private history, authorized active-shift list and audited management closure |
-| /staff profile | Personal operational records; HR and management can inspect other staff |
-| /staff onboard | Enroll an existing role-holder and optionally send onboarding instructions privately |
-| /staff roster | HR/management: recorded training roster by team |
-| /staff tasks assign, list, view, complete, review, cancel, queue | Assignment, private queues, submissions, review, return and cancellation |
-| /staff dashboard, /staff audit | Authorized team operations summary and recent audit trail |
+**Handbooks** are standalone role-specific reference guides. Reading and acknowledging them is independent of assessments. Updating a guide does not invalidate any quiz result. Only configured executive users/roles or ownership can edit handbooks and panel documentation (including modal submissions).
 
-When an application is accepted, the existing configured team-role assignment
-must succeed before the Academy enrollment is created. No new permissions are
-granted by onboarding, passing assessments, acknowledging handbooks or
-recording shifts. Managers may assign ordinary-team onboarding and edit ordinary
-handbooks; executive authority is required for senior teams. Training uses
-fixed baseline safety/operations questions rather than AI-generated assessment
-of manager-edited handbook text. Editing a handbook increments its version;
-current completion requires a new acknowledgement and passing assessment.
-Staff with more than one team can train separately for each team.
+**Academy** uses a separate Supabase-backed snapshot named `academyWaves`. All teams start without a published wave after this upgrade. Executives can use:
+- `/training bank list|add|edit|remove|reset` to maintain a draft bank (up to 20 questions; three options each).
+- `/training wave publish` to publish a named wave with a passing percentage and optional closing deadline.
+- `/training wave close|open|list` to control availability and inspect history.
 
-Task submissions require an assignee; management must review submitted work
-and cannot self-approve a task. The audit retains the most recent 2,000
-operations and training retains the last 50 completed attempts per team/member.
-Shift records measure elapsed time, not actual productivity. The dashboard
-does not rank employees or automatically impose sanctions, pay or promotions.
-All personal and management records are private to the relevant staff access.
-Existing shop data and permission gates remain unchanged.
+Each wave captures an immutable copy of the draft questions and pass mark. One wave per team can be current. Closing prevents both new starts and answer submissions; reopening resumes the same wave. Expired waves may be superseded. Reopening an expired wave removes its deadline. Publishing a new wave archives the previous one. Each participant may complete one attempt per wave; unfinished attempts are resumable while the wave is open.
 
-Deploy by restarting Wispbyte after the tested changes reach main. Check the
-new commands, use a test staff member and test training/task workflows in Discord.
-GitHub automated testing is not a substitute for live role configuration checks.
+Staff use `/training start`, `/training quiz`, and `/training progress`. HR/management can inspect individual results using `/training progress member:...`, wave scores and team averages via `/training results`, and each participant's average across completed waves via `/training averages`. Incomplete attempts are excluded. Legacy assessment attempts are retained separately and shown in personal history summaries. Neither quiz scores nor acknowledgement status grants permissions or triggers disciplinary decisions.
+
+No database schema change or new environment variables are required. Restart the bot after merging, and publish a test wave before inviting staff to take it. Historical shift and legacy quiz data have not been deleted.
+
 
 ---
 
