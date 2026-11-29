@@ -10,8 +10,8 @@ const STORE = 'config';
 // those explicit writes always win over .env for that field.
 function defaultConfig() {
     return {
-        brandName: 'Design Team',
-        accentColor: '#2d2d31',
+        brandName: 'Astra Customs',
+        accentColor: '#6178dc',
         bannerUrl: null,
         footerUrl: null,
         prefix: '-',
