@@ -3,6 +3,7 @@ const tickets=require('./tickets');
 const config=require('./config');
 const partner=require('./partnerPosts');
 const giveaways=require('./giveaways');
+const {asV2,editV2}=require('./componentMessages');
 const {withFooter}=require('./footerBranding');
 const {bannerUrl}=require('./visualSystem');
 const {EmbedBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle}=require('discord.js');
@@ -111,7 +112,7 @@ async function refresh(client,guildId){
  for(const [kind,p] of Object.entries(s.panels)){
   try{const ch=await client.channels.fetch(p.channelId);if(ch?.guildId!==guildId)continue;
    const msg=await ch.messages.fetch(p.messageId);if(msg.author.id!==client.user.id)continue;
-   await msg.edit(panelPayload(cfg,guildId,kind));
+   await msg.edit(editV2(panelPayload(cfg,guildId,kind),msg,cfg));
   }catch(e){console.warn('[sponsoredQueue] panel refresh:',e.message);}
  }
 }
@@ -157,7 +158,7 @@ async function notifyPositions(client,guildId){
    const due=at=>!at||Date.now()-at>=6*3600000;
    if(!pending.dmSent&&due(pending.attemptAt)){
     saveEvent({attemptAt:Date.now()});
-    try{const user=await client.users.fetch(entry.buyerId);await user.send(queueNoticePayload(cfg,entry,event));saveEvent({dmSent:true});}
+    try{const user=await client.users.fetch(entry.buyerId);await user.send(asV2(queueNoticePayload(cfg,entry,event),cfg));saveEvent({dmSent:true});}
     catch(e){console.warn('[sponsoredQueue] Buyer DM unavailable for #'+entry.id+': '+e.message);}
    }
    if(!pending.ticketSent&&due(pending.ticketAttemptAt)){
@@ -171,7 +172,7 @@ async function notifyPositions(client,guildId){
       if(channel?.guildId!==guildId||!channel.send||channel.parentId!==require('./specialTickets').CATEGORY_ID)throw Error('Invalid marketplace ticket destination');
       const latest=tickets.get(guildId,id);
       if(!latest||latest.closedAt||latest.closingAt||latest.userId!==entry.buyerId||latest.type!=='marketplace')throw Error('Ticket is no longer open');
-      await channel.send({...queueNoticePayload(cfg,entry,event),content:'<@'+entry.buyerId+'>',allowedMentions:{parse:[],users:[entry.buyerId]}});
+      await channel.send(asV2({...queueNoticePayload(cfg,entry,event),content:'<@'+entry.buyerId+'>',allowedMentions:{parse:[],users:[entry.buyerId]}},cfg));
       saveEvent({ticketSent:true});
      }catch(e){console.warn('[sponsoredQueue] Ticket update unavailable for #'+entry.id+': '+e.message);}
     }
@@ -224,7 +225,7 @@ async function tickGuild(client,guildId){
       change(guildId,x.id,{giveawayId:giveaway.id});
       payload={...pingFor(x),embeds:[command.buildEmbed(cfg,giveaway)],components:[command.buildRow(giveaway)]};
      }
-     const sent=await channel.send(withFooter(payload,cfg));
+     const sent=await channel.send(asV2(payload,cfg));
      // Record successful delivery before ancillary giveaway bookkeeping.
      markPosted(guildId,x.id,sent);
      if(giveaway)giveaways.attachMessage(guildId,giveaway.id,sent.id,sent.channelId);
