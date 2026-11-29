@@ -7,9 +7,9 @@ function get(guildId, userId) {
     return all[userId] || null;
 }
 
-function set(guildId, userId, specialties) {
+function set(guildId, userId, specialties, metadata = {}) {
     return store.update(STORE, guildId, {}, (all) => {
-        all[userId] = { specialties, updatedAt: Date.now() };
+        all[userId] = { ...all[userId], ...metadata, specialties, updatedAt: Date.now() };
         return all;
     })[userId];
 }
