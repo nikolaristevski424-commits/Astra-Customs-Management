@@ -19,6 +19,7 @@ const portfolio = require('../utils/portfolio');
 const sponsoredQueue=require('../utils/sponsoredQueue');
 const { parseColor, addPanelBanner } = require('../utils/embeds');
 const { sendAsPanel } = require('../utils/respond');
+const {asV2}=require('../utils/componentMessages');
 const {withFooter} = require('../utils/footerBranding');
 const {COLORS,accent}=require('../utils/visualSystem');
 const { isExecutive } = require('../utils/env');
@@ -496,7 +497,7 @@ module.exports = {
         if(giveawayChannel&&giveawayChannel.guildId!==guildId)return interaction.reply({content:'Choose a giveaway channel in this server.',flags:MessageFlags.Ephemeral});
         if(queueKind&&!isOwner(interaction))return interaction.reply({content:'Only ownership can publish sponsorship queue panels.',flags:MessageFlags.Ephemeral});
         if(queueKind&&targetChannel?.guildId!==guildId)return interaction.reply({content:'Choose a channel in this server.',flags:MessageFlags.Ephemeral});
-        const sent = await sendAsPanel(interaction, queueKind?payload:{ flags: MessageFlags.IsComponentsV2, ...payload }, targetChannel);
+        const sent = await sendAsPanel(interaction, queueKind?asV2(payload,cfg):{ flags: MessageFlags.IsComponentsV2, ...payload }, targetChannel);
         if(queueKind&&sent)sponsoredQueue.recordPanel(guildId,queueKind,sent.channelId,sent.id,giveawayChannel?.id);
 
         if(type==='order' && sent) config.setNested(guildId,'orderPanel',{channelId:sent.channelId,messageId:sent.id});
