@@ -1,4 +1,5 @@
 const {EmbedBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,MessageFlags} = require('discord.js');
+const {asV2}=require('./componentMessages');
 const {withFooter}=require('./footerBranding');
 const PARTNER_CHANNEL_ID='1497069090081210418';
 const pingChoices=[
@@ -60,7 +61,7 @@ async function send(interaction,{title,description,fields=[],invite,mentionUsers
   .setDescription(description).addFields(fields).setFooter({text:'Astra Customs • '+(footer==='paid'?'Sponsored Advertisement':'Partnership')}).setTimestamp();
  const row=new ActionRowBuilder().addComponents(
   new ButtonBuilder().setLabel('Join Server').setStyle(ButtonStyle.Link) .setURL(inviteUrl));
- const payload=withFooter({content:pingText,embeds:[embed],components:[row],
+ const payload=asV2({content:pingText,embeds:[embed],components:[row],
   allowedMentions:{parse:ping.parse||[],users:unique,roles:ping.roles||[]}});
  // A Discord channel can appear in cache but still deny Send Messages / Embed Links.
  const permissions=channel.permissionsFor?.(interaction.client?.user?.id);
