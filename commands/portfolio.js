@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, MessageFlags, ContainerBuilder, MediaGalleryBuilder, TextDisplayBuilder, SeparatorBuilder } = require('discord.js');
+const { SlashCommandBuilder, MessageFlags, ContainerBuilder, MediaGalleryBuilder, TextDisplayBuilder, SeparatorBuilder, EmbedBuilder, ChannelType, ThreadAutoArchiveDuration } = require('discord.js');
 const config = require('../utils/config');
 const portfolio = require('../utils/portfolio');
 const designerProfiles = require('../utils/designerProfiles');
@@ -6,7 +6,76 @@ const perms = require('../utils/permissions');
 const { parseColor } = require('../utils/embeds');
 const { sendAsPanel } = require('../utils/respond');
 
+const PORTFOLIO_CHANNEL_ID='1538911323268841502';
+const inProgress=new Set();
+
+function profileEmbed(cfg,designer,specialties,pieces=[]){
+    const embed=new EmbedBuilder()
+        .setColor(parseColor(cfg.accentColor))
+        .setTitle(designer.username+' Portfolio')
+        .setDescription('Welcome to this designer’s personal showcase. Browse their previous work and design examples below.')
+        .addFields({name:'Designer',value:'<@'+designer.id+'>'},{name:'Specialties',value:specialties})
+        .setThumbnail(designer.displayAvatarURL())
+        .setFooter({text:cfg.brandName+' | Designer Portfolio'});
+    if(pieces.length){
+        embed.addFields({name:'Existing showcase',value:pieces.length+' recent item(s) in the portfolio catalogue. See /portfolio view for the gallery.'});
+        if(/^https:\/\//.test(pieces[0].url||''))embed.setImage(pieces[0].url);
+    }
+    return embed;
+}
+async function createOrUpdateProfile(interaction,cfg,designer,specialties){
+    const guildId=interaction.guildId;
+    const parent=await interaction.client.channels.fetch(PORTFOLIO_CHANNEL_ID);
+    if(!parent||parent.guildId!==guildId||!parent.threads||
+        ![ChannelType.GuildText,ChannelType.GuildForum].includes(parent.type))
+        throw Error('The configured portfolio channel must be a text or forum channel in this server.');
+    const prior=designerProfiles.get(guildId,designer.id)||{};
+    const embed=profileEmbed(cfg,designer,specialties,portfolio.listByDesigner(guildId,designer.id).slice(-10).reverse());
+    const ping={content:'<@'+designer.id+'> Your portfolio is ready! Please upload your previous work, examples and relevant design screenshots in this thread. Only share work you are permitted to showcase.',embeds:[embed],allowedMentions:{parse:[],users:[designer.id]}};
+    let thread;
+    let messageId=prior.profileMessageId||null;
+    if(prior.threadId){
+        try{thread=await interaction.client.channels.fetch(prior.threadId);}
+        catch(error){if(Number(error.code)!==10003)throw error;}
+        if(thread&&(!thread.isThread()||thread.parentId!==parent.id||thread.guildId!==guildId))
+            throw Error('Saved portfolio thread does not belong to the configured channel.');
+        if(!thread)messageId=null;
+    }
+    let created=false;
+    if(!thread){
+        const name=(designer.username.slice(0,85)+' Portfolio').slice(0,100);
+        const options={name,autoArchiveDuration:ThreadAutoArchiveDuration.OneWeek,reason:'Astra Customs designer portfolio for '+designer.id};
+        if(parent.type===ChannelType.GuildForum){
+            thread=await parent.threads.create({...options,message:ping});
+            messageId=thread.id;
+        }else{
+            thread=await parent.threads.create({...options,type:ChannelType.PublicThread});
+            messageId=null;
+        }
+        created=true;
+        designerProfiles.set(guildId,designer.id,specialties,{threadId:thread.id,profileMessageId:messageId});
+    }
+    if(thread.locked)throw Error('The portfolio thread is locked. Ask management to unlock it.');
+    if(thread.archived)await thread.setArchived(false,'Portfolio profile update');
+    if(!created||!messageId){
+        let existing=null;
+        if(messageId){
+            try{existing=await thread.messages.fetch(messageId);}
+            catch(error){if(Number(error.code)!==10008)throw error;}
+        }
+        if(existing){
+            await existing.edit({embeds:[embed],allowedMentions:{parse:[]}});
+        }else{
+            const sent=await thread.send(ping);
+            messageId=sent.id;
+        }
+    }
+    designerProfiles.set(guildId,designer.id,specialties,{threadId:thread.id,profileMessageId:messageId});
+    return{thread,created};
+}
+
 module.exports = {
+    PORTFOLIO_CHANNEL_ID, profileEmbed, createOrUpdateProfile,
     data: new SlashCommandBuilder()
         .setName('portfolio')
         .setDescription('Showcase past work.')
@@ -26,9 +95,9 @@ module.exports = {
         .addSubcommand((sub) =>
             sub
                 .setName('profile')
-                .setDescription('Auto-generate a designer\'s portfolio profile')
+                .setDescription('Create or update a designer portfolio thread')
                 .addUserOption((o) => o.setName('designer').setDescription('Designer to showcase').setRequired(true))
-                .addStringOption((o) => o.setName('specialties').setDescription('Comma-separated specialties, e.g. "Liveries, Uniforms"').setRequired(true))
+                .addStringOption((o) => o.setName('specialties').setDescription('Comma-separated specialties, e.g. "Liveries, Uniforms"').setRequired(true).setMaxLength(1000))
         ),
 
     async execute(interaction) {
@@ -90,23 +159,22 @@ module.exports = {
             const designer = interaction.options.getUser('designer', true);
             if(designer.id!==interaction.user.id && !perms.isStaff(interaction.member,cfg))
                 return interaction.reply({content:'Designers can only create their own portfolio profile.',flags:MessageFlags.Ephemeral});
-            const specialties = interaction.options.getString('specialties', true);
-            designerProfiles.set(guildId, designer.id, specialties);
-
-            const pieces = portfolio.listByDesigner(guildId, designer.id).slice(-10).reverse();
-
-            const container = new ContainerBuilder().setAccentColor(parseColor(cfg.accentColor));
-            container.addTextDisplayComponents(
-                new TextDisplayBuilder().setContent([`## Designer Portfolio — ${designer.username}`, `<@${designer.id}>`, '', `**Specialties:** ${specialties}`].join('\n'))
-            );
-            if (pieces.length) {
-                container.addSeparatorComponents(new SeparatorBuilder());
-                container.addMediaGalleryComponents(
-                    new MediaGalleryBuilder().addItems(pieces.map((p) => ({ media: { url: p.url }, description: p.caption || undefined })))
-                );
-            }
-
-            return sendAsPanel(interaction, { flags: MessageFlags.IsComponentsV2, components: [container], allowedMentions: { users: [designer.id] } });
+            const specialties=interaction.options.getString('specialties',true).trim();
+            if(!specialties||specialties.length>1000||designer.bot)
+                return interaction.reply({content:'Choose a human designer and enter valid specialties (1–1000 characters).',flags:MessageFlags.Ephemeral});
+            const key=guildId+':'+designer.id;
+            if(inProgress.has(key))return interaction.reply({content:'This portfolio is already being processed. Please try again shortly.',flags:MessageFlags.Ephemeral});
+            inProgress.add(key);
+            try{
+                await interaction.deferReply({flags:MessageFlags.Ephemeral});
+                const {thread,created}=await createOrUpdateProfile(interaction,cfg,designer,specialties);
+                return interaction.editReply((created?'Portfolio created: ':'Portfolio updated: ')+'<#'+thread.id+'>');
+            }catch(error){
+                console.error('[portfolio] Profile thread creation/update failed:',error.message);
+                const detail='Could not finish the portfolio. Check that the bot can view the portfolio channel, create public threads and send messages in threads. '+String(error.message||error).slice(0,300);
+                if(interaction.deferred||interaction.replied)return interaction.editReply({content:detail,allowedMentions:{parse:[]}});
+                return interaction.reply({content:detail,flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}});
+            }finally{inProgress.delete(key);}
         }
     },
 };
