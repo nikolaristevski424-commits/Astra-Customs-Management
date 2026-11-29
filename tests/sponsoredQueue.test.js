@@ -123,3 +123,39 @@ test('paid bookings have an optional date and the calculator uses the live queue
  assert.equal(JSON.stringify(s),original);
  assert.match(queue.paidBanner(),/paid-ad-banner\.webp$/);
 });
+
+test('deleted sponsorship panel is forgotten after one failure without changing the queue',async()=>{
+ const store=require('../utils/store'),guildId='deleted-sponsor-panel-test';
+ const booking={id:1,status:'queued',requestedAt:Date.now(),kind:'ad',pingType:'here'};
+ store.set('sponsoredQueue',guildId,{counter:2,items:[booking],panels:{shared:{channelId:'c1',messageId:'m1'}},lastPostedAt:123,lastPing:'everyone',giveawayChannelId:'g1'});
+ let attempts=0;
+ const client={user:{id:'bot'},channels:{fetch:async()=>({guildId,messages:{fetch:async options=>{attempts++;assert.equal(options.message,'m1');assert.equal(options.force,true);throw Object.assign(new Error('Unknown Message'),{code:10008});}}})}};
+ await queue.refresh(client,guildId);
+ await queue.refresh(client,guildId);
+ assert.equal(attempts,1);
+ assert.deepEqual(queue.state(guildId).panels,{});
+ assert.deepEqual(queue.state(guildId).items,[booking]);
+ assert.equal(queue.state(guildId).lastPostedAt,123);
+ assert.equal(queue.state(guildId).giveawayChannelId,'g1');
+});
+test('deleted channel and messages deleted during edit are removed from tracking',async()=>{
+ const guildId='deleted-sponsor-channel-test';
+ queue.recordPanel(guildId,'shared','c1','m1');
+ await queue.refresh({channels:{fetch:async()=>{throw Object.assign(new Error('Unknown Channel'),{code:10003});}}},guildId);
+ assert.deepEqual(queue.state(guildId).panels,{});
+ queue.recordPanel(guildId,'shared','c2','m2');
+ const client={user:{id:'bot'},channels:{fetch:async()=>({guildId,messages:{fetch:async()=>({author:{id:'bot'},edit:async()=>{throw Object.assign(new Error('Unknown Message'),{code:10008});}})}})}};
+ await queue.refresh(client,guildId);
+ assert.deepEqual(queue.state(guildId).panels,{});
+});
+test('temporary errors retain tracking and stale refresh cannot erase a replacement panel',async()=>{
+ const guildId='replacement-sponsor-panel-test';
+ queue.recordPanel(guildId,'shared','c1','m1');
+ await queue.refresh({channels:{fetch:async()=>{throw Object.assign(new Error('Missing Access'),{code:50001});}}},guildId);
+ assert.deepEqual(queue.state(guildId).panels.shared,{channelId:'c1',messageId:'m1'});
+ await queue.refresh({channels:{fetch:async()=>{
+  queue.recordPanel(guildId,'shared','c2','m2');
+  throw Object.assign(new Error('Unknown Channel'),{code:10003});
+ }}},guildId);
+ assert.deepEqual(queue.state(guildId).panels.shared,{channelId:'c2',messageId:'m2'});
+});
