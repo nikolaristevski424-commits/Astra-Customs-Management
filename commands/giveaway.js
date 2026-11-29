@@ -114,6 +114,7 @@ module.exports = {
                 .addStringOption((o) => o.setName('sponsor').setDescription('Sponsor name, for a sponsored giveaway'))
                 .addStringOption((o) => o.setName('sponsor_invite').setDescription("Join link for the sponsor's server"))
                 .addUserOption(o=>o.setName('buyer').setDescription('Required for sponsored giveaways: purchasing customer'))
+                .addChannelOption(o=>o.setName('ticket').setDescription('Optional buyer marketplace ticket').addChannelTypes(ChannelType.GuildText))
                 .addStringOption(o=>o.setName('date').setDescription('Sponsored earliest posting date with timezone'))
                 .addStringOption(o=>o.setName('tier').setDescription('Purchased sponsorship service level').addChoices(...sponsoredQueue.TIERS))
                 .addStringOption((o) => o.setName('ping').setDescription('Who to notify (default: no ping)').addChoices(...PING_CHOICES))
@@ -176,7 +177,8 @@ module.exports = {
                 if(ping.error)return interaction.reply({content:ping.error,flags:MessageFlags.Ephemeral});
                 const target=interaction.options.getChannel('channel');
                 await interaction.deferReply({flags:MessageFlags.Ephemeral});
-                const item=sponsoredQueue.add(guildId,{kind:'giveaway',tier,buyerId:buyer.id,server:sponsor.slice(0,100),body:prize.slice(0,500),invite,requestedAt,pingType,pingRoleId:pingRole?.id||null,durationMs,winnerCount,channelIdOverride:target?.id||null});
+                let ticketId;try{ticketId=sponsoredQueue.ticketFor(guildId,buyer.id,interaction.options.getChannel('ticket')?.id,interaction.channelId);}catch(e){return interaction.editReply(e.message);}
+                const item=sponsoredQueue.add(guildId,{ticketId,kind:'giveaway',tier,buyerId:buyer.id,server:sponsor.slice(0,100),body:prize.slice(0,500),invite,requestedAt,pingType,pingRoleId:pingRole?.id||null,durationMs,winnerCount,channelIdOverride:target?.id||null});
                 const entry=sponsoredQueue.schedule(sponsoredQueue.state(guildId)).find(x=>x.id===item.id);
                 await interaction.editReply('Sponsored giveaway #'+item.id+' queued at position #'+entry.position+' · estimated <t:'+Math.floor(entry.due/1000)+':F>.');
                 await sponsoredQueue.tickGuild(interaction.client,guildId);
