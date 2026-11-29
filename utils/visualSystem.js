@@ -13,7 +13,7 @@ function safe(value,max=1400){
 }
 function brand(cfg){return safe(cfg?.brandName||'Astra Customs',64);}
 function heading(cfg,subtitle){
-  return '# '+brand(cfg)+'\n'+safe(subtitle,180);
+  return '-# '+brand(cfg).toUpperCase()+'\n## '+safe(subtitle,180);
 }
 function accent(cfg,preferred){
   if(typeof preferred==='number'&&Number.isInteger(preferred)&&preferred>=0&&preferred<=0xffffff)return preferred;
@@ -35,7 +35,7 @@ function makeCard(cfg,{title,subtitle='',intro='',details=[],accentColor=null,ro
   const headerImage=bannerUrl(bannerKeyFor(title,bannerKey));
   if(headerImage)box.addMediaGalleryComponents(
     new MediaGalleryBuilder().addItems([{media:{url:headerImage}}]));
-  const header=heading(cfg,title)+(subtitle?'\n'+safe(subtitle,280):'');
+  const header=heading(cfg,title)+(subtitle?'\n-# '+safe(subtitle,280):'');
   textBlock(box,header);
   const footer=note?fitText(note,Math.min(650,Math.floor(TEXT_BUDGET/4))):'';
   let remaining=TEXT_BUDGET-header.length-footer.length;
@@ -45,7 +45,7 @@ function makeCard(cfg,{title,subtitle='',intro='',details=[],accentColor=null,ro
     const later=blocks.slice(index+1).reduce((sum,item)=>sum+Math.min(String(item).length,180),0);
     const capacity=Math.max(0,remaining-later);
     const value=fitText(blocks[index],capacity);
-    if(index===0&&intro)box.addSeparatorComponents(new SeparatorBuilder());
+    if(index===0||index===(intro?1:0))box.addSeparatorComponents(new SeparatorBuilder().setDivider(index===0));
     textBlock(box,value);remaining-=value.length;
   }
   if(footer){box.addSeparatorComponents(new SeparatorBuilder());textBlock(box,footer);}
