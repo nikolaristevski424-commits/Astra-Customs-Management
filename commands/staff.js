@@ -127,7 +127,7 @@ module.exports={
    const p=ops.profile(g,target.id);
    const activeRoles=target.id===uid?ops.ROLES.filter(team=>roles[team]):ops.ROLES.filter(team=>p.training.find(x=>x.role===team&&(x.assigned||x.started||x.acknowledged)));
    const assignedTickets=tickets.list(g).filter(t=>!t.closedAt&&t.claimedBy===target.id).length;
-   const assignedOrders=orders.list(g).filter(o=>o.designerId===target.id&&!['Void','Cancelled','Delivered'].includes(o.status)).length;
+   const assignedOrders=orders.listOrders(g).filter(o=>o.designerId===target.id&&!['Void','Cancelled','Delivered'].includes(o.status)).length;
    const open=p.tasks.filter(t=>!closed(t));
    return i.reply(ui.card(cfg,sub==='hub'?'My Staff Workspace':'Staff Profile','<@'+target.id+'>',
     ['**Training and handbook status**\n'+(activeRoles.map(team=>team+' · '+ui.statusText(p.training.find(x=>x.role===team))).join('\n')||'No recorded team training.'),
