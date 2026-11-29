@@ -1,3 +1,4 @@
+const {editV2,asV2}=require('../utils/componentMessages');
 const { withFooter } = require('../utils/footerBranding');
 const {
     Events,
@@ -471,10 +472,7 @@ async function handleButton(interaction) {
         await interaction.editReply(leaving
             ? 'You left the giveaway for **'+giveaway.prize+'**. Your entry has been removed.'
             : 'You entered the giveaway for **'+giveaway.prize+'**! Current odds: **'+(odds===null?'N/A':odds.toFixed(2)+'%')+'** (may change as others join or leave).');
-        await interaction.message.edit(withFooter({
-            embeds: [giveawayCmd.buildEmbed(cfg, updated)],
-            components: [giveawayCmd.buildRow(updated)],
-        })).catch(error=>console.warn('[giveaway] Could not refresh the public giveaway display:',error.message));
+        await interaction.message.edit(editV2({embeds:[giveawayCmd.buildEmbed(cfg,updated)],components:[giveawayCmd.buildRow(updated)]},interaction.message,cfg)).catch(error=>console.warn('[giveaway] Could not refresh the public giveaway display:',error.message));
         return;
     }
 
