@@ -208,7 +208,7 @@ function guideCard(cfg,key,available,record={version:1,sections:{}}){
       '**02  /  DAY-TO-DAY OPERATIONS**\n'+(record.sections.daily||format(guide.daily)),
       '**03  /  COMMANDS FOR YOUR WORKFLOW**\n'+lines(guide.commands,available)
     ],
-    note:(record.sections.note||guide.note)+'\n\n**Full command catalog:** /handbook directory  ·  **Terms:** https://astra-customs-terms.vercel.app/'+'\n\n**Acknowledge this version:** /handbook acknowledge team:'+key+' version:'+record.version+'\n**Academy:** /training start team:'+key+'  ·  /staff hub'});
+    note:(record.sections.note||guide.note)+'\n\n**Full command catalog:** /handbook directory  ·  **Terms:** https://astra-customs-terms.vercel.app/'+'\n\n**Acknowledge this version:** /handbook acknowledge team:'+key+' version:'+record.version+'\n**Academy:** /training start team:'+key+'  ·  /staff hub  ·  /staff tasks list  ·  /shift start'});
 }
 module.exports={GUIDE,memberStatus,guideCard,directoryCard,paths,availablePaths,
   data:new SlashCommandBuilder().setName('handbook')
