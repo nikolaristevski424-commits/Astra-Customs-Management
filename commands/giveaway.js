@@ -116,7 +116,7 @@ module.exports = {
                 .addStringOption((o) => o.setName('sponsor_invite').setDescription("Join link for the sponsor's server"))
                 .addUserOption(o=>o.setName('buyer').setDescription('Required for sponsored giveaways: purchasing customer'))
                 .addChannelOption(o=>o.setName('ticket').setDescription('Optional buyer marketplace ticket').addChannelTypes(ChannelType.GuildText))
-                .addStringOption(o=>o.setName('date').setDescription('Sponsored earliest posting date with timezone'))
+                .addStringOption(o=>o.setName('date').setDescription('Optional: 12/10/2026 3 PM or 2026-12-10 (Central time)'))
                 .addStringOption(o=>o.setName('tier').setDescription('Purchased sponsorship service level').addChoices(...sponsoredQueue.TIERS))
                 .addStringOption((o) => o.setName('ping').setDescription('Who to notify (default: no ping)').addChoices(...PING_CHOICES))
                 .addRoleOption((o) => o.setName('ping_role').setDescription('Role to ping — only used when ping is set to "A specific role"'))
@@ -162,21 +162,24 @@ module.exports = {
             if(sponsorInvite && !sponsor){
                 return interaction.reply({content:'Please set \`sponsor\` to the sponsoring server name when adding a sponsor invite.',flags:64});
             }
-            if (sponsorInvite && !/^https?:\/\/(www\.)?(discord\.gg|discord\.com\/invite)\//i.test(sponsorInvite)) {
+            if (sponsorInvite && !require('./paid').normalizeBookingInvite(sponsorInvite)) {
                 return interaction.reply({ content: 'Please provide a valid Discord invite link for `sponsor_invite` (e.g. https://discord.gg/...).', ephemeral: true });
             }
 
             if(sponsor){
                 if(!isOwner(interaction))return interaction.reply({content:'Only ownership may schedule sponsored giveaways.',flags:MessageFlags.Ephemeral});
                 const buyer=interaction.options.getUser('buyer'),date=interaction.options.getString('date');
-                const requestedAt=date?sponsoredQueue.parseDate(date):Date.now();
-                const invite=partner.normalizeInvite(sponsorInvite);
+                const requestedAt=sponsoredQueue.parseDate(date);
+                const invite=require('./paid').normalizeBookingInvite(sponsorInvite);
                 const tier=interaction.options.getString('tier')||'standard';
-                if(!buyer||buyer.bot||requestedAt===null||!invite||durationMs>30*86400000||winnerCount>10)
-                    return interaction.reply({content:'Sponsored giveaways require a human buyer, valid invite, duration up to 30 days, at most 10 winners and a valid date if supplied.',flags:MessageFlags.Ephemeral});
                 const ping=partner.pingOptions(interaction);
-                if(ping.error)return interaction.reply({content:ping.error,flags:MessageFlags.Ephemeral});
+                const error=require('./paid').bookingError(buyer,invite,requestedAt,ping);
+                if(error)return interaction.reply({content:error,flags:MessageFlags.Ephemeral});
+                if(durationMs>30*86400000||winnerCount>10)return interaction.reply({content:'Sponsored giveaways support up to 30 days and 10 winners.',flags:MessageFlags.Ephemeral});
+                if(date&&!/^auto(?:matic)?$/i.test(date.trim())&&requestedAt<Date.now())return interaction.reply({content:'Choose a future date or leave it blank for automatic scheduling.',flags:MessageFlags.Ephemeral});
                 const target=interaction.options.getChannel('channel');
+                if(target&&target.guildId!==guildId)return interaction.reply({content:'Choose a channel in this server.',flags:MessageFlags.Ephemeral});
+                if(!target&&!sponsoredQueue.state(guildId).giveawayChannelId&&!cfg.giveawayChannelId)return interaction.reply({content:'Choose a giveaway channel or configure /panel sponsorships giveaway_channel.',flags:MessageFlags.Ephemeral});
                 await interaction.deferReply({flags:MessageFlags.Ephemeral});
                 let ticketId;try{ticketId=sponsoredQueue.ticketFor(guildId,buyer.id,interaction.options.getChannel('ticket')?.id,interaction.channelId);}catch(e){return interaction.editReply(e.message);}
                 const item=sponsoredQueue.add(guildId,{ticketId,kind:'giveaway',tier,buyerId:buyer.id,server:sponsor.slice(0,100),body:prize.slice(0,500),invite,requestedAt,pingType,pingRoleId:pingRole?.id||null,durationMs,winnerCount,channelIdOverride:target?.id||null});
