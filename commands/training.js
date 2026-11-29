@@ -92,8 +92,8 @@ module.exports={
     if(sub==='list'){
       const bank=waves.view(g,role,defaults).draft;
       return i.reply(ui.card(cfg,'Draft Question Bank',role+' · '+bank.length+' questions',
-       bank.slice((page-1)*4,page*4).map((q,j)=>'**'+((page-1)*4+j+1)+'. '+q[0]+'**\n'+q[1].map((a,k)=>['A','B','C'][k]+'. '+a+(k===q[2]?' [correct]':'')).join('\n')),
-       'Page '+page+' of '+Math.max(1,Math.ceil(bank.length/4))+'. Edits only affect future waves.'));
+       bank.slice((page-1)*2,page*2).map((q,j)=>'**'+((page-1)*2+j+1)+'. '+q[0]+'**\n'+q[1].map((a,k)=>['A','B','C'][k]+'. '+a+(k===q[2]?' [correct]':'')).join('\n')),
+       'Page '+page+' of '+Math.max(1,Math.ceil(bank.length/2))+'. Edits only affect future waves.'));
     }
     if(sub==='reset'&&!i.options.getBoolean('confirm'))return ui.deny(i,'Confirm the reset first.');
     const q=['add','edit'].includes(sub)?[i.options.getString('question',true),['a','b','c'].map(x=>i.options.getString(x,true)),i.options.getInteger('correct',true)]:null;
