@@ -29,6 +29,7 @@ module.exports={
      if(wait)return interaction.reply({content:'Credential tests were run recently. Try again in '+wait+' seconds. Ordinary /health remains available.',flags:MessageFlags.Ephemeral});
      await interaction.deferReply({flags:MessageFlags.Ephemeral});
    }
+   const db=store.cloudStatus();
    const ping=Math.round(interaction.client.ws.ping);
    const open=tickets.list(interaction.guildId).filter(t=>!t.closedAt);
    const missing=[
@@ -81,15 +82,14 @@ module.exports={
    }
    lines.push('Use \u0060/purchases diagnose\u0060 for detailed purchase monitoring.');
    if(db.lastError)lines.push('**Last cloud issue:** '+String(db.lastError).slice(0,160));
-   const payload={content:lines.join('\n'),allowedMentions:{parse:[]}};
-   if(live)return interaction.editReply(payload);
-   return interaction.reply(makeCard(cfg,{
+   const payload=makeCard(cfg,{
      title:'Astra Operations Health',subtitle:'STAFF DIAGNOSTICS  /  PRIVATE',
      bannerKey:'dashboard',accentColor:db.enabled&&db.healthy?COLORS.teal:COLORS.amber,
      intro:lines.slice(1,7).join('\n'),
      details:[lines.slice(7,15).join('\n'),lines.slice(15).join('\n')],
      note:'Management can run /health test_credentials:true for live read-only checks. Never share secret keys.',
      ephemeral:true
-   }));
+   });
+   return live?interaction.editReply({...payload,flags:MessageFlags.IsComponentsV2}):interaction.reply(payload);
  }
 };
