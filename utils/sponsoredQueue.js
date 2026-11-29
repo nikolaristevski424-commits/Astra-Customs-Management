@@ -1,4 +1,5 @@
 const store=require('./store');
+const tickets=require('./tickets');
 const config=require('./config');
 const partner=require('./partnerPosts');
 const giveaways=require('./giveaways');
@@ -69,8 +70,18 @@ function schedule(s,now=Date.now()){
  }
  return out;
 }
+function ticketFor(guildId,buyerId,explicitId=null,currentId=null){
+ const eligible=t=>t&&!t.closedAt&&!t.closingAt&&t.type==='marketplace'&&t.userId===buyerId;
+ if(explicitId){
+  if(!eligible(tickets.get(guildId,explicitId)))throw Error('Select an open marketplace ticket belonging to the buyer.');
+  return explicitId;
+ }
+ if(currentId&&eligible(tickets.get(guildId,currentId)))return currentId;
+ const matches=tickets.list(guildId).filter(eligible);
+ return matches.length===1?matches[0].channelId:null;
+}
 function add(guildId,data){
- let item;mutate(guildId,s=>{item={...data,id:s.counter++,status:'queued',createdAt:Date.now()};s.items.push(item);return s;});return item;
+ let item;mutate(guildId,s=>{item={...data,ticketId:ticketFor(guildId,data.buyerId,data.ticketId),id:s.counter++,status:'queued',createdAt:Date.now()};s.items.push(item);return s;});return item;
 }
 function change(guildId,id,patch){let item;mutate(guildId,s=>{item=s.items.find(x=>x.id===Number(id));if(item)Object.assign(item,patch);return s;});return item;}
 function upgrade(guildId,id,tier,actor,now=Date.now()){
@@ -115,9 +126,10 @@ async function notify(client,guildId,item,text,key){
 function queueNoticePayload(cfg,item,event){
  const {previous:p,current:n}=event;
  const date=v=>v?'<t:'+Math.floor(v/1000)+':F>':'Not previously scheduled';
- const embed=new EmbedBuilder().setColor(0x6178dc)
+ const direction=!p?0:Math.sign(p.position-n.position);
+ const embed=new EmbedBuilder().setColor(direction>0?0x28a88e:direction<0?0xde6571:0x6178dc)
   .setTitle(p?'Sponsorship Queue Updated':'Sponsorship Booking Confirmed')
-  .setDescription('Your '+(item.kind==='giveaway'?'sponsored giveaway':'advertisement')+' position and estimated posting time have been updated by Astra Customs.\n\n**Queue interval:** 5 days after @everyone; 3 days after @here.\n**Priority:** 350 Robux — next regular slot.\n**Instant:** 499 Robux — today or the next available calendar day.')
+  .setDescription((direction>0?'**Moved up in the queue!** ':direction<0?'**Moved down in the queue.** ':'')+'Your '+(item.kind==='giveaway'?'sponsored giveaway':'advertisement')+' position and estimated posting time have been updated by Astra Customs.\n\n**Queue interval:** 5 days after @everyone; 3 days after @here.\n**Priority:** 350 Robux — next regular slot.\n**Instant:** 499 Robux — today or the next available calendar day.')
   .addFields(
    {name:'Previous position',value:p?'#'+p.position:'New booking',inline:true},
    {name:'New position',value:'#'+n.position,inline:true},
@@ -126,7 +138,7 @@ function queueNoticePayload(cfg,item,event){
    {name:'Current scheduled date (estimated)',value:date(n.due)},
    {name:'Server',value:clean(item.server)+'\n'+item.invite},
    {name:'Booking ID',value:'#'+item.id}
-  ).setFooter({text:'Astra Customs | Automated sponsorship updates'});
+  ).setFooter({text:'Astra Customs | Automated sponsorship updates'}).setTimestamp();
  return withFooter({embeds:[new EmbedBuilder().setImage(paidBanner()),embed],allowedMentions:{parse:[]}},cfg);
 }
 async function notifyPositions(client,guildId){
@@ -141,13 +153,32 @@ async function notifyPositions(client,guildId){
    const current=state(guildId).items.find(x=>x.id===entry.id);
    const pending=current?.queueNotices?.find(x=>x.id===event.id);
    if(!pending)continue;
-   if(pending.attemptAt&&Date.now()-pending.attemptAt<6*3600000)break;
-   mutate(guildId,s=>{const e=s.items.find(x=>x.id===entry.id)?.queueNotices?.find(x=>x.id===event.id);if(e)e.attemptAt=Date.now();return s;});
-   try{
-    const user=await client.users.fetch(entry.buyerId);
-    await user.send(queueNoticePayload(cfg,entry,event));
-    mutate(guildId,s=>{const x=s.items.find(y=>y.id===entry.id);if(x)x.queueNotices=x.queueNotices.filter(e=>e.id!==event.id);return s;});
-   }catch(e){console.warn('[sponsoredQueue] Buyer DM unavailable for #'+entry.id+': '+e.message);break;}
+   const saveEvent=patch=>mutate(guildId,s=>{const e=s.items.find(x=>x.id===entry.id)?.queueNotices?.find(x=>x.id===event.id);if(e)Object.assign(e,patch);return s;});
+   const due=at=>!at||Date.now()-at>=6*3600000;
+   if(!pending.dmSent&&due(pending.attemptAt)){
+    saveEvent({attemptAt:Date.now()});
+    try{const user=await client.users.fetch(entry.buyerId);await user.send(queueNoticePayload(cfg,entry,event));saveEvent({dmSent:true});}
+    catch(e){console.warn('[sponsoredQueue] Buyer DM unavailable for #'+entry.id+': '+e.message);}
+   }
+   if(!pending.ticketSent&&due(pending.ticketAttemptAt)){
+    const id=entry.ticketId||ticketFor(guildId,entry.buyerId);
+    const record=id?tickets.get(guildId,id):null;
+    if(!record||record.closedAt||record.closingAt||record.userId!==entry.buyerId||record.type!=='marketplace')saveEvent({ticketSent:true});
+    else{
+     saveEvent({ticketAttemptAt:Date.now()});
+     try{
+      const channel=await client.channels.fetch(id);
+      if(channel?.guildId!==guildId||!channel.send||channel.parentId!==require('./specialTickets').CATEGORY_ID)throw Error('Invalid marketplace ticket destination');
+      const latest=tickets.get(guildId,id);
+      if(!latest||latest.closedAt||latest.closingAt||latest.userId!==entry.buyerId||latest.type!=='marketplace')throw Error('Ticket is no longer open');
+      await channel.send({...queueNoticePayload(cfg,entry,event),content:'<@'+entry.buyerId+'>',allowedMentions:{parse:[],users:[entry.buyerId]}});
+      saveEvent({ticketSent:true});
+     }catch(e){console.warn('[sponsoredQueue] Ticket update unavailable for #'+entry.id+': '+e.message);}
+    }
+   }
+   const done=state(guildId).items.find(x=>x.id===entry.id)?.queueNotices?.find(x=>x.id===event.id);
+   if(done?.dmSent&&done?.ticketSent)mutate(guildId,s=>{const x=s.items.find(y=>y.id===entry.id);if(x)x.queueNotices=x.queueNotices.filter(e=>e.id!==event.id);return s;});
+
   }
  }
  for(const x of state(guildId).items.filter(x=>['posted','cancelled','review'].includes(x.status))){
@@ -209,4 +240,4 @@ function start(client){
  const run=async()=>{for(const id of client.guilds.cache.keys())try{await tickGuild(client,id);}catch(e){console.error('[sponsoredQueue]',e.message);}};
  run();const timer=setInterval(run,60000);timer.unref?.();
 }
-module.exports={state,schedule,gap,upgrade,captureChanges,queueNoticePayload,TIERS,localDay,nextDay,paidBanner,parseDate,add,change,cancel,markPosted,recordPanel,panelPayload,refresh,notifyPositions,tickGuild,start};
+module.exports={state,schedule,gap,ticketFor,upgrade,captureChanges,queueNoticePayload,TIERS,localDay,nextDay,paidBanner,parseDate,add,change,cancel,markPosted,recordPanel,panelPayload,refresh,notifyPositions,tickGuild,start};

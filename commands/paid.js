@@ -1,4 +1,4 @@
-const {SlashCommandBuilder,MessageFlags}=require('discord.js');
+const {SlashCommandBuilder,MessageFlags,ChannelType}=require('discord.js');
 const {isOwner}=require('../utils/ownership');
 const partner=require('../utils/partnerPosts');
 const queue=require('../utils/sponsoredQueue');
@@ -12,7 +12,8 @@ function common(sub,kind){
  .addStringOption(o=>o.setName('date').setDescription('Earliest date: YYYY-MM-DDTHH:mm-06:00 or UTC Z').setRequired(true))
  ;
 }
-function pingOptions(sub){return sub.addStringOption(o=>o.setName('tier').setDescription('Confirmed purchased service level').addChoices(...queue.TIERS))
+function pingOptions(sub){return sub.addChannelOption(o=>o.setName('ticket').setDescription('Buyer’s open marketplace ticket (auto-detected when unique)').addChannelTypes(ChannelType.GuildText))
+ .addStringOption(o=>o.setName('tier').setDescription('Confirmed purchased service level').addChoices(...queue.TIERS))
  .addStringOption(o=>o.setName('ping').setDescription('Notification type').addChoices(...partner.pingChoices))
  .addRoleOption(o=>o.setName('ping_role').setDescription('Only when ping is Selected role'));}
 const data=new SlashCommandBuilder().setName('paid').setDescription('Manage the sponsored advertising and giveaway queue')
@@ -22,6 +23,9 @@ const data=new SlashCommandBuilder().setName('paid').setDescription('Manage the 
   .addIntegerOption(o=>o.setName('winners').setDescription('Number of winners').setMinValue(1).setMaxValue(10))))
  .addSubcommand(s=>s.setName('queue').setDescription('View all scheduled sponsorships privately').addIntegerOption(o=>o.setName('page').setDescription('Page number').setMinValue(1)))
  .addSubcommand(s=>s.setName('cancel').setDescription('Cancel a queued sponsorship').addIntegerOption(o=>o.setName('id').setDescription('Sponsorship ID').setRequired(true)))
+ .addSubcommand(s=>s.setName('link-ticket').setDescription('Link an existing booking to its buyer’s marketplace ticket')
+  .addIntegerOption(o=>o.setName('id').setDescription('Booking ID').setRequired(true))
+  .addChannelOption(o=>o.setName('ticket').setDescription('Buyer’s open marketplace ticket').addChannelTypes(ChannelType.GuildText).setRequired(true)))
  .addSubcommand(s=>s.setName('resolve').setDescription('Resolve a delivery requiring review after checking Discord')
   .addIntegerOption(o=>o.setName('id').setDescription('Sponsorship ID').setRequired(true))
   .addStringOption(o=>o.setName('result').setDescription('Verified delivery outcome').setRequired(true).addChoices({name:'Not posted - retry',value:'retry'},{name:'Remove from queue',value:'cancel'},{name:'Already posted - record cooldown',value:'posted'}))
@@ -34,6 +38,12 @@ module.exports={data,async execute(i){
   return i.reply({content:'**Combined sponsorship queue · page '+page+'/'+pages+'**\n'+(list.slice((page-1)*10,page*10).map(x=>'#'+x.position+' | ID '+x.id+' | '+x.kind+' | '+(x.tier||'standard')+' | '+x.server.replace(/[@<>]/g,'').slice(0,80)+' | '+x.status+' | <t:'+Math.floor(x.due/1000)+':F>').join('\n')||'Empty'),flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}});
  }
  await i.deferReply({flags:MessageFlags.Ephemeral});
+ if(sub==='link-ticket'){
+  const id=i.options.getInteger('id',true),item=queue.state(guildId).items.find(x=>x.id===id);
+  if(!item||item.status!=='queued')return i.editReply('Select an existing queued sponsorship.');
+  try{const ticketId=queue.ticketFor(guildId,item.buyerId,i.options.getChannel('ticket',true).id);queue.change(guildId,id,{ticketId});return i.editReply('Linked sponsorship #'+id+' to <#'+ticketId+'>. Future updates will be sent there.');}
+  catch(e){return i.editReply(e.message);}
+ }
  if(sub==='cancel'){
   if(!queue.cancel(guildId,i.options.getInteger('id',true)))return i.editReply('Only queued sponsorships can be cancelled.');
   await queue.refresh(i.client,guildId);await queue.notifyPositions(i.client,guildId);return i.editReply('Sponsorship cancelled and queue updated.');
@@ -62,8 +72,9 @@ module.exports={data,async execute(i){
  const durationMs=sub==='giveaway'?giveaways.parseDuration(i.options.getString('duration',true)):null;
  if(sub==='giveaway'&&(!durationMs||durationMs>30*86400000))return i.editReply('Giveaway duration must be between 1 second and 30 days.');
  const tier=i.options.getString('tier')||'standard';
- const item=queue.add(guildId,{tier,kind:sub,buyerId:buyer.id,server:i.options.getString('server',true),body:i.options.getString(sub==='ad'?'ad':'prize',true),invite,requestedAt,pingType:i.options.getString('ping')||'none',pingRoleId:i.options.getRole('ping_role')?.id||null,durationMs,winnerCount:i.options.getInteger('winners')||1});
+ let ticketId;try{ticketId=queue.ticketFor(guildId,buyer.id,i.options.getChannel('ticket')?.id,i.channelId);}catch(e){return i.editReply(e.message);}
+ const item=queue.add(guildId,{ticketId,tier,kind:sub,buyerId:buyer.id,server:i.options.getString('server',true),body:i.options.getString(sub==='ad'?'ad':'prize',true),invite,requestedAt,pingType:i.options.getString('ping')||'none',pingRoleId:i.options.getRole('ping_role')?.id||null,durationMs,winnerCount:i.options.getInteger('winners')||1});
  const entry=queue.schedule(queue.state(guildId)).find(x=>x.id===item.id);
- await i.editReply('Sponsorship **#'+item.id+'** added at position **#'+entry.position+'**. Estimated publication <t:'+Math.floor(entry.due/1000)+':F>.');
+ await i.editReply('Sponsorship **#'+item.id+'** added at position **#'+entry.position+'**. Estimated publication <t:'+Math.floor(entry.due/1000)+':F>. '+(ticketId?'Ticket: <#'+ticketId+'>.':'No unique marketplace ticket found; use /paid link-ticket to link one.'));
  await queue.tickGuild(i.client,guildId);
 }};

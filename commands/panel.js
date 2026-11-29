@@ -42,13 +42,14 @@ function baseContainer(cfg, bannerKey = null) {
     return container;
 }
 
-// All ticket entry points use the same three-type menu and server emoji.
+// All ticket entry points use the same four-type menu and server emoji.
 // Discord's select option emoji displays before the option label.
 const TICKET_EMOJI=Object.freeze({id:'1559204224556863521',name:'ticketsupportroleicon'});
 const TICKET_CHOICES=Object.freeze([
     {label:'Support Ticket',value:'support',description:'Orders, payments, delivery or general help'},
     {label:'Management Ticket',value:'management',description:'Contact the Astra Customs management team'},
-    {label:'Report a User',value:'report',description:'Privately report a member or incident'}
+    {label:'Report a User',value:'report',description:'Privately report a member or incident'},
+    {label:'Marketplace',value:'marketplace',description:'Paid ads, sponsored giveaways and queue upgrades'}
 ]);
 function ticketSelectRow(){
     return new ActionRowBuilder().addComponents(
@@ -97,7 +98,7 @@ function ticketsPanel(cfg) {
     const container = baseContainer(cfg, 'tickets');
     container.addTextDisplayComponents(new TextDisplayBuilder().setContent(
        '# '+cfg.brandName+' | Support Center\n'+
-       '**PRIVATE SUPPORT**   ·   Orders  /  Management  /  Reports\n\n'+
+       '**PRIVATE SUPPORT**   ·   Orders  /  Management  /  Reports  /  Marketplace\n\n'+
        'Need assistance? Choose the correct ticket type and a dedicated team will review your request.'
     ));
     container.addSeparatorComponents(new SeparatorBuilder());
@@ -105,7 +106,8 @@ function ticketsPanel(cfg) {
        '**01  /  CHOOSE A DEPARTMENT**\n'+
        '🎫 **General Support** — Purchases, orders, payments and delivery\n'+
        '🛡️ **Management** — Escalations and private management requests\n'+
-       '⚑ **Report a User** — Confidential reports and supporting evidence'
+       '⚑ **Report a User** — Confidential reports and supporting evidence\n'+
+       '🛒 **Marketplace** — Paid ads, sponsored giveaways and queue upgrades'
     ));
     container.addTextDisplayComponents(new TextDisplayBuilder().setContent(
         '**02  /  OPEN YOUR TICKET**\nChoose an option below to get started.\n'+

@@ -14,9 +14,9 @@ function buttons(channelId,{order=false}={}){
  );
 }
 function ticket(cfg,{type,channelId,userId,reason,reportedUser,evidence,claimedBy=null}){
- const names={support:'Support Ticket',management:'Management Ticket',report:'Report a User Ticket'};
- const teams={support:'Support Team',management:'Management Team',report:'Report Review Team'};
- const colors={support:COLORS.blue,management:COLORS.purple,report:COLORS.amber};
+ const names={support:'Support Ticket',management:'Management Ticket',report:'Report a User Ticket',marketplace:'Marketplace Ticket'};
+ const teams={support:'Support Team',management:'Management Team',report:'Report Review Team',marketplace:'Marketplace / Management Team'};
+ const colors={support:COLORS.blue,management:COLORS.purple,report:COLORS.amber,marketplace:COLORS.purple};
  const details=['**01  /  REQUEST**\n'+safe(reason,1500)];
  if(type==='report'&&reportedUser)details.push('**REPORTED MEMBER**\n'+safe(reportedUser,180));
  if(evidence)details.push('**REFERENCES / EVIDENCE**\n'+safe(evidence,1000));
@@ -29,6 +29,7 @@ function ticket(cfg,{type,channelId,userId,reason,reportedUser,evidence,claimedB
         '**Privacy**  This ticket is restricted to its opener and authorized reviewers.\n'+
         '**Terms**  '+TERMS+'  ·  Never share passwords or verification codes.',
    rows:[buttons(channelId)],
+   ...(type==='marketplace'?{bannerKey:'marketplace'}:{}),
    accentColor:colors[type]||COLORS.blue
  });
 }

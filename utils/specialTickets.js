@@ -14,6 +14,11 @@ const TYPES=Object.freeze({
         transcriptChannelId:'1531632265812119552',
         roleIds:['1538963485667500144','1565167658377158777'],
     }),
+    marketplace:Object.freeze({
+        label:'Marketplace Ticket',prefix:'marketplace',
+        transcriptChannelId:'1531632265812119552',
+        roleIds:['1538963485667500144','1565167658377158777'],
+    }),
     report:Object.freeze({
         label:'Report a User',prefix:'report',
         transcriptChannelId:'1531632326834913322',
@@ -46,7 +51,7 @@ function form(type){
         );
     }else{
         modal.addComponents(new ActionRowBuilder().addComponents(new TextInputBuilder()
-            .setCustomId('reason').setLabel('What do you need management for?')
+            .setCustomId('reason').setLabel(type==='marketplace'?'Ad, giveaway or sponsorship request?':'What do you need management for?')
             .setStyle(TextInputStyle.Paragraph).setRequired(true).setMaxLength(1500)));
     }
     return modal;
@@ -105,7 +110,7 @@ async function open(interaction,type){
     // Never ping generic ticket staff or unrelated server roles.
     const pingIds=roles;
     const roleMentions=pingIds.map(id=>'<@&'+id+'>').join(' ');
-    const text='<@'+interaction.user.id+'> **'+(type==='report'?'Report review requested':'Management assistance requested')+'**'+
+    const text='<@'+interaction.user.id+'> **'+(type==='report'?'Report review requested':type==='marketplace'?'Marketplace assistance requested':'Management assistance requested')+'**'+
         (roleMentions?'\n'+roleMentions:'');
     if(!pingIds.length){
         console.warn('[specialTickets] No valid '+type+' reviewer role IDs found in the guild. Ticket will be private to the opener and founder.');
