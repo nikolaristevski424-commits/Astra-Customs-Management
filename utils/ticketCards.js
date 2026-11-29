@@ -5,8 +5,8 @@ const TERMS='https://astra-customs-terms.vercel.app/';
 const SHOP='https://www.roblox.com/games/102262993580557/Astra-Customs-Shop';
 function buttons(channelId,{order=false,claimedBy=null}={}){
  return new ActionRowBuilder().addComponents(
-  new ButtonBuilder().setCustomId('ticket_claim_'+channelId)
-   .setLabel(claimedBy?'Claimed':order?'Claim Order':'Claim Ticket').setEmoji('🙋').setStyle(ButtonStyle.Primary).setDisabled(!!claimedBy),
+  new ButtonBuilder().setCustomId((claimedBy?'ticket_unclaim_':'ticket_claim_')+channelId)
+   .setLabel(claimedBy?'Unclaim':order?'Claim Order':'Claim Ticket').setEmoji(claimedBy?'↩️':'🙋').setStyle(claimedBy?ButtonStyle.Secondary:ButtonStyle.Primary),
   new ButtonBuilder().setCustomId('ticket_force_unclaim_'+channelId)
    .setLabel('Force Unclaim').setStyle(ButtonStyle.Secondary),
   new ButtonBuilder().setCustomId('ticket_close_'+channelId)
