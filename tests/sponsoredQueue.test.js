@@ -10,7 +10,7 @@ test('shared schedule honors the preceding ping and requested date',()=>{
  assert.deepEqual(queue.schedule({items,lastPostedAt:0},t).map(x=>x.due),[t,t+5*DAY,t+8*DAY]);
  assert.equal(queue.schedule({items,lastPostedAt:t,lastPing:'everyone'},t)[0].due,t+5*DAY);
  assert.equal(queue.parseDate('2026-12-01T12:00-06:00'),t+18*3600000);
- assert.equal(queue.parseDate('2026-12-01'),null);
+ assert.equal(queue.parseDate('2026-12-01'),t+18*3600000);
 });
 test('forum tags are mapped to actual tag IDs and unknown specialties require a choice',()=>{
  const parent={availableTags:[{name:'Livery Designer',id:'1'},{name:'Uniform Designer',id:'2'},{name:'Logos',id:'3'}]};
@@ -19,7 +19,7 @@ test('forum tags are mapped to actual tag IDs and unknown specialties require a 
  assert.throws(()=>portfolio.forumTags(parent,'Testing'),/Choose at least one/);
 });
 test('paid command has scheduling and ownership review operations',()=>{
- assert.deepEqual(paid.data.toJSON().options.map(x=>x.name),['ad','giveaway','queue','cancel','link-ticket','resolve']);
+ assert.deepEqual(paid.data.toJSON().options.map(x=>x.name),['ad','giveaway','queue','cancel','reschedule','link-ticket','resolve']);
 });
 
 test('priority takes the next regular slot without skipping cooldown',()=>{
@@ -158,4 +158,59 @@ test('temporary errors retain tracking and stale refresh cannot erase a replacem
   throw Object.assign(new Error('Unknown Channel'),{code:10003});
  }}},guildId);
  assert.deepEqual(queue.state(guildId).panels.shared,{channelId:'c2',messageId:'m2'});
+});
+
+test('friendly dates use Central time, honor daylight saving and reject invalid dates',()=>{
+ const now=Date.UTC(2026,10,29,18);
+ assert.equal(queue.parseDate('',now),now);
+ assert.equal(queue.parseDate('auto',now),now);
+ assert.equal(queue.parseDate('12/10/2026'),Date.UTC(2026,11,10,18));
+ assert.equal(queue.parseDate('12/10/2026 3 PM'),Date.UTC(2026,11,10,21));
+ assert.equal(queue.parseDate('2026-12-10 15:30'),Date.UTC(2026,11,10,21,30));
+ assert.equal(queue.parseDate('7/10/2027 3:30 PM'),Date.UTC(2027,6,10,20,30));
+ assert.equal(queue.parseDate('2/30/2027'),null);
+ assert.equal(queue.parseDate('2027-02-30T15:00Z'),null);
+ assert.equal(queue.parseDate('3/14/2027 2:30 AM'),null);
+ assert.equal(queue.parseDate('11/7/2027 1:30 AM'),null);
+});
+test('validation identifies the actual invalid field and normalizes copied Discord links',()=>{
+ const buyer={id:'123456789012345678',bot:false};
+ const invite=paid.normalizeBookingInvite('<https://discord.gg/example?utm_source=discord>');
+ assert.equal(invite,'https://discord.gg/example');
+ assert.equal(paid.normalizeBookingInvite('https://discord.gg.evil.com/example'),null);
+ assert.equal(paid.normalizeBookingInvite('https://discord.gg@example.com/example'),null);
+ assert.match(paid.bookingError(buyer,null,Date.now(),{}),/Invalid invite/);
+ assert.match(paid.bookingError(buyer,invite,null,{}),/YYYY-MM-DD/);
+ assert.match(paid.bookingError({...buyer,bot:true},invite,Date.now(),{}),/bot account/);
+ assert.equal(paid.bookingError(buyer,invite,Date.now(),{}),null);
+});
+test('dedicated sponsored giveaway command shares the paid giveaway form',()=>{
+ const alias=require('../commands/sponsored-giveaway').data.toJSON();
+ const original=paid.data.toJSON().options.find(o=>o.name==='giveaway');
+ assert.equal(alias.name,'sponsored-giveaway');
+ assert.deepEqual(alias.options,original.options);
+ assert.ok(alias.options.find(o=>o.name==='channel'));
+ assert.ok(paid.data.toJSON().options.find(o=>o.name==='reschedule'));
+});
+
+test('booking commands accept real customers, report date errors separately and reschedule without losing data',async()=>{
+ const guildId='friendly-bookings-test',buyer={id:'123456789012345678',bot:false},owner={id:'123456789012345679'};
+ const originalTick=queue.tickGuild;let ticks=0;
+ queue.tickGuild=async()=>{ticks++;};
+ const input={buyer,server:'Example',ad:'Example advert',invite:'<https://discord.gg/example?utm_source=discord>',date:'bad date'};
+ let sub='ad',reply='';
+ const i={guildId,guild:{ownerId:owner.id},user:owner,member:{permissions:{has:()=>true}},client:{},channelId:'marketplace',
+ options:{getSubcommand:()=>sub,getUser:k=>input[k]||null,getString:k=>input[k]??null,getInteger:k=>input[k]??null,getRole:()=>null,getChannel:k=>input[k]||null},
+ deferReply:async()=>{},editReply:async v=>{reply=v;},reply:async v=>{reply=v;}};
+ try{
+  await paid.execute(i);assert.match(reply,/YYYY-MM-DD/);assert.equal(queue.state(guildId).items.length,0);
+  delete input.date;await paid.execute(i);assert.match(reply,/added at position/);
+  const item=queue.state(guildId).items[0];assert.equal(item.buyerId,buyer.id);assert.equal(item.kind,'ad');
+  sub='reschedule';input.id=item.id;input.date=new Date(Date.now()+30*86400000).toISOString();
+  await paid.execute(i);assert.match(reply,/updated/);assert.equal(queue.state(guildId).items[0].requestedAt,Date.parse(input.date));
+  assert.equal(queue.state(guildId).items[0].body,'Example advert');
+  delete input.date;input.prize='Prize';input.duration='2d';input.channel={id:'giveaways',guildId};
+  await require('../commands/sponsored-giveaway').execute(i);assert.match(reply,/added at position/);
+  const giveaway=queue.state(guildId).items[1];assert.equal(giveaway.kind,'giveaway');assert.equal(giveaway.channelIdOverride,'giveaways');assert.equal(giveaway.durationMs,2*86400000);assert.equal(ticks,3);
+ }finally{queue.tickGuild=originalTick;}
 });
