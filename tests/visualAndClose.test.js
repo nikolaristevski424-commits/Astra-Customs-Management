@@ -58,7 +58,7 @@ test('progress card shows readable stages, tracked order ID and unchanged staff 
  assert.match(serialize(payload),/PROGRESS TRACKER/);
  assert.ok(serialize(payload).includes('/payment create order_id:17'));
  assert.ok(serialize(payload).includes('order_stage_17_completed'));
- assert.ok(serialize(payload).includes('ticket_claim_1999999999999999991'));
+ assert.ok(serialize(payload).includes('ticket_unclaim_1999999999999999991'));
 });
 test('read-only availability and help are ephemeral components V2 rather than classic embeds',async()=>{
  let availabilityPayload,helpPayload;
