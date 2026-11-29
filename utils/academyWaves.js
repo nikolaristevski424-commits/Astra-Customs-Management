@@ -18,7 +18,8 @@ function edit(g,role,defaults,action,index,q){return update(g,s=>{const t=team(s
  return t.draft;
 });}
 function publish(g,role,defaults,name,pass,actor,hours=null){return update(g,s=>{const t=team(s,role,defaults),prev=current(t);
- if(prev?.open)throw Error('Close the current wave before publishing a new one.');
+ if(isOpen(prev))throw Error('Close the current wave before publishing a new one.');
+ if(prev)prev.open=false;
  if(!t.draft.length)throw Error('Add at least one question before publishing.');
  if(!Number.isInteger(pass)||pass<1||pass>100)throw Error('Invalid pass mark.');
  if(typeof name!=='string'||!name.trim()||name.length>80)throw Error('Invalid wave name.');
