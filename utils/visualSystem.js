@@ -1,4 +1,4 @@
-const {ContainerBuilder,TextDisplayBuilder,SeparatorBuilder,MessageFlags}=require('discord.js');
+const {ContainerBuilder,TextDisplayBuilder,SeparatorBuilder,MediaGalleryBuilder,MessageFlags}=require('discord.js');
 const {withFooter}=require('./footerBranding');
 
 // One recognizable visual language across public panels, customer orders,
@@ -23,8 +23,11 @@ function accent(cfg,preferred){
 function textBlock(container,content){
   if(content)container.addTextDisplayComponents(new TextDisplayBuilder().setContent(safe(content,3900)));
 }
-function makeCard(cfg,{title,subtitle='',intro='',details=[],accentColor=null,rows=[],note='',ephemeral=false}={}){
+function makeCard(cfg,{title,subtitle='',intro='',details=[],accentColor=null,rows=[],note='',ephemeral=false,bannerKey='auto'}={}){
   const box=new ContainerBuilder().setAccentColor(accent(cfg,accentColor));
+  const headerImage=bannerUrl(bannerKeyFor(title,bannerKey));
+  if(headerImage)box.addMediaGalleryComponents(
+    new MediaGalleryBuilder().addItems([{media:{url:headerImage}}]));
   textBlock(box,heading(cfg,title)+(subtitle?'\n'+safe(subtitle,280):''));
   if(intro){box.addSeparatorComponents(new SeparatorBuilder());textBlock(box,intro);}
   for(const item of details.slice(0,4))textBlock(box,item);
@@ -35,6 +38,28 @@ function makeCard(cfg,{title,subtitle='',intro='',details=[],accentColor=null,ro
     components:[box],allowedMentions:{parse:[]}
   },cfg);
 }
+
+// Stable, publicly served brand artwork. Using HTTPS URLs (rather than
+// attachment:// references) keeps embeds working on replies, edits and DMs.
+const ASSET_ROOT='https://raw.githubusercontent.com/nikolaristevski424-commits/Astra-Customs-Management/main/assets/banners/';
+const BANNER_KEYS=Object.freeze(['default','dashboard','order','guidelines','tickets',
+  'status','applications','prices','portfolio','marketplace','promotion','infraction']);
+function bannerKeyFor(title='',explicit='auto'){
+  if(explicit===null || explicit===false)return null;
+  if(explicit!=='auto')return BANNER_KEYS.includes(explicit)?explicit:'default';
+  const t=String(title).toLowerCase();
+  if(/order|commission|tax|payment|payout|earning|pricing|quote|credit|package|bundle/.test(t))return 'order';
+  if(/ticket|support|report/.test(t))return 'tickets';
+  if(/designer|portfolio|creative|quality|qc/.test(t))return 'portfolio';
+  if(/moderator|infraction|discipline|warning|staff guide/.test(t))return 'infraction';
+  if(/handbook|guideline|policy/.test(t))return 'guidelines';
+  if(/application|recruit|career/.test(t))return 'applications';
+  if(/service status|availability/.test(t))return 'status';
+  if(/advertis|promo|partnership/.test(t))return 'promotion';
+  return 'default';
+}
+function bannerUrl(key){return key?ASSET_ROOT+key+'-banner.png':null;}
+
 const ORDER_STATES=Object.freeze({
   'Not Paid':{icon:'◯',label:'Awaiting payment',color:COLORS.muted},
   Paid:{icon:'✓',label:'Payment recorded',color:COLORS.teal},
@@ -44,4 +69,4 @@ const ORDER_STATES=Object.freeze({
   Cancelled:{icon:'×',label:'Cancelled',color:COLORS.red},
   Void:{icon:'×',label:'Voided',color:COLORS.red}
 });
-module.exports={COLORS,ORDER_STATES,safe,brand,heading,accent,makeCard};
+module.exports={COLORS,ORDER_STATES,safe,brand,heading,accent,makeCard,bannerUrl,bannerKeyFor};
