@@ -413,7 +413,13 @@ module.exports = {
 
     data: new SlashCommandBuilder()
         .setName('panel')
-        .setDescription('Send a styled panel to a channel.')
+        .setDescription('Publish, refresh and manage Astra Customs panels.')
+        .addSubcommand(sub=>addPanelChannel(sub.setName('publish').setDescription('Choose a panel to publish.')
+            .addStringOption(o=>o.setName('type').setDescription('Panel to publish').setRequired(true).addChoices(
+                {name:'Order status',value:'order-status'},{name:'Support tickets',value:'tickets'},
+                {name:'Commission store',value:'order'},{name:'Team applications',value:'applications'},
+                {name:'Featured work',value:'portfolio'},{name:'Affiliations',value:'affiliations'},
+                {name:'Protected channel',value:'honeypot'}))))
         .addSubcommand((sub) => addPanelChannel(sub.setName('order-status').setDescription('Send the service status panel.')))
         .addSubcommand((sub) => addPanelChannel(sub.setName('tickets').setDescription('Send the support panel.')))
         .addSubcommand((sub) => addPanelChannel(sub.setName('order').setDescription('Send the order panel.')))
@@ -437,7 +443,8 @@ module.exports = {
             return interaction.reply({ content: 'Only Astra Customs management or ownership can manage panels.', flags:MessageFlags.Ephemeral });
         }
 
-        const type = interaction.options.getSubcommand();
+        const sub = interaction.options.getSubcommand();
+        const type = sub==='publish'?interaction.options.getString('type',true):sub;
         if(type==='refresh'){
             await interaction.deferReply({flags:MessageFlags.Ephemeral});
             const results=await module.exports.refreshPanels(interaction.client,guildId,{discover:true});
