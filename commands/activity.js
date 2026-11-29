@@ -1,3 +1,4 @@
+const {asV2}=require('../utils/componentMessages');
 const { withFooter } = require('../utils/footerBranding');
 const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const config = require('../utils/config');
@@ -69,7 +70,7 @@ module.exports = {
         const memberCount = members.length;
         let message;
         try {
-            message = await interaction.channel.send(withFooter({ embeds: [buildEmbed(cfg, record, memberCount)], components: [buildRow(record)] }));
+            message = await interaction.channel.send(asV2({ embeds: [buildEmbed(cfg, record, memberCount)], components: [buildRow(record)] },cfg));
         } catch (error) {
             activity.cancel(interaction.guildId, record.id);
             console.error(`[activity] Could not post activity check #${record.id}:`, error.message);
