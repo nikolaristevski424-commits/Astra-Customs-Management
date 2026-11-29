@@ -7,7 +7,7 @@ const checks=require('../utils/credentialChecks');
 
 const GUILD='1488378242846036070';
 const MEMBER='1255248600850497568';
-const EMOJI_ID='1559204224556863521';
+const EMOJIS={support:{id:'1490713671423361225',name:'tickets'},management:{id:'1489813089019891874',name:'clipboard'},marketplace:{id:'1490713374705586216',name:'dono'},report:{id:'1559204224556863521',name:'ticketsupportroleicon'}};
 const baseConfig={brandName:'Astra Customs',accentColor:'#3b82f6'};
 
 function dropdowns(payload){
@@ -19,10 +19,11 @@ test('all four ticket categories appear in one emoji-labelled dropdown, not sepa
   const select=row.components[0];
   assert.equal(select.custom_id,'astra_ticket_type');
   assert.deepEqual(select.options.map(x=>x.value),['support','management','report','marketplace']);
-  for(const option of select.options)assert.equal(option.emoji.id,EMOJI_ID);
+  for(const option of select.options){assert.equal(option.emoji.id,EMOJIS[option.value].id);assert.equal(option.emoji.name,EMOJIS[option.value].name);}
   assert.equal(select.max_values,1);
   const payload=panel.BUILDERS.tickets(baseConfig);
   assert.equal(dropdowns(payload).length,1);
+  for(const emoji of Object.values(EMOJIS))assert.ok(JSON.stringify(payload).includes('<:'+emoji.name+':'+emoji.id+'>'));
   const encoded=JSON.stringify(payload);
   assert.doesNotMatch(encoded,/help_ticket_open|management_ticket_open|report_ticket_open/);
 });
