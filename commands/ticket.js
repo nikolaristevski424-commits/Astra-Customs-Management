@@ -119,35 +119,16 @@ module.exports={
       // The channel is private; ticket details are only returned to the current member.
       return reply(interaction,details(ticket));
     }
-    if(sub==='claim'){
-      const assignedRole=(ticket.staffRoleIds||[]).some(roleId=>interaction.member.roles.cache.has(roleId));
-      if(!isStaff && !assignedRole)return reply(interaction,'Only ticket staff or an authorized service designer can claim this ticket.');
-      if(ticket.claimedBy)return reply(interaction,'This ticket is already assigned to <@'+ticket.claimedBy+'>.');
+    if(sub==='claim'||sub==='unclaim'){
       await interaction.deferReply({flags:EPHEMERAL});
-      tickets.update(interaction.guildId,ticket.channelId,{claimedBy:interaction.user.id,claimedAt:Date.now()});
-      if(ticket.orderId){
-        const order=orders.findOrder(interaction.guildId,ticket.orderId);
-        if(order){
-          const updated=orders.updateOrder(interaction.guildId,order.id,{designerId:interaction.user.id});
-          await progress.refresh(interaction.client,interaction.guildId,cfg,updated);
-        }
-      }
-      return interaction.editReply('You claimed this ticket. Customer and order assignment have been updated.');
-    }
-    if(sub==='unclaim'){
-      if(!isStaff && ticket.claimedBy!==interaction.user.id)
-        return reply(interaction,'Only the assigned member or ticket staff can unclaim this ticket.');
-      if(!ticket.claimedBy)return reply(interaction,'This ticket is already unclaimed.');
-      await interaction.deferReply({flags:EPHEMERAL});
-      tickets.update(interaction.guildId,interaction.channelId,{claimedBy:null,claimedAt:null});
-      if(ticket.orderId){
-        const order=orders.findOrder(interaction.guildId,ticket.orderId);
-        if(order){
-          const updated=orders.updateOrder(interaction.guildId,order.id,{designerId:null});
-          await progress.refresh(interaction.client,interaction.guildId,cfg,updated);
-        }
-      }
-      return interaction.editReply('Ticket assignment cleared. A designer can claim it again.');
+      const assignments=require('../utils/ticketAssignments');
+      let result;
+      try{result=assignments.change(interaction,cfg,ticket.channelId,sub);}
+      catch(error){return interaction.editReply(error.message);}
+      let refreshed=false;
+      try{refreshed=await assignments.refresh(interaction,cfg,result);}
+      catch(error){console.warn('[ticket] Assignment card refresh:',error.message);}
+      return interaction.editReply((sub==='claim'?'You claimed this ticket.':'Ticket unclaimed and available for reassignment.')+(refreshed?'':' The original card could not be refreshed; use /ticket refresh.'));
     }
     if(!isStaff)return reply(interaction,'Only ticket staff or managers may change ticket settings or download transcripts.');
     if(sub==='lock'||sub==='unlock'){
