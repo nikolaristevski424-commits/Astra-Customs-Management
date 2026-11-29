@@ -108,7 +108,7 @@ function ticketsPanel(cfg) {
     ));
     container.addTextDisplayComponents(new TextDisplayBuilder().setContent(
         '**02  /  OPEN YOUR TICKET**\nChoose an option below to get started.\n'+
-        '**3 active tickets maximum**   •   Orders are tracked separately\n'+
+        '**Open requests**  No per-customer ticket limit; each request gets its own private channel.\n'+
         '**Security**  Never share passwords or authentication codes.\n'+
         '**Terms**  https://astra-customs-terms.vercel.app/'
     ));
