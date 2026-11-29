@@ -930,10 +930,10 @@ async function handleModal(interaction) {
         try {
             const channel = await interaction.client.channels.fetch(channelId);
             const requestMessage = await channel.messages.fetch(messageId);
-            await requestMessage.edit(withFooter({
+            await requestMessage.edit(editV2({
                 embeds: [payoutCmd.buildEmbed(cfg, updated)],
                 components: buttons.length ? [new ActionRowBuilder().addComponents(buttons)] : [],
-            }));
+            },requestMessage,cfg));
             panelUpdated = true;
         } catch (error) {
             console.error(`[payout] Updated request #${id}, but could not update its message:`, error);
@@ -942,7 +942,7 @@ async function handleModal(interaction) {
         const statusColor = paid ? 0x2ecc71 : 0xe74c3c;
         try {
             const requester = await interaction.client.users.fetch(record.requestedBy);
-            await requester.send(withFooter({
+            await requester.send(asV2({
                 embeds: [new EmbedBuilder()
                     .setColor(statusColor)
                     .setTitle(`Payout Request ${paid ? 'Paid' : 'Denied'}`)
