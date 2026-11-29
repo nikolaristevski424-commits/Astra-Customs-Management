@@ -28,6 +28,8 @@ const { closeTicket } = require('../utils/ticketClosing');
 const specialTickets = require('../utils/specialTickets');
 const {isTicketPanel}=require('../utils/ticketEntryGuard');
 const ticketCards = require('../utils/ticketCards');
+const ticketTransfer = require('../utils/ticketTransfer');
+const {isOwner}=require('../utils/ownership');
 const orderCategories = require('../utils/orderCategories');
 const SUPPORT_REVIEW_ROLE_ID='1497415634915561603';
 const packagesUtil = require('../utils/packages');
@@ -573,6 +575,26 @@ async function handleButton(interaction) {
     }
 
     // ---- Ticket claim/close ----
+    if(customId.startsWith('ticket_force_unclaim_')){
+        const channelId=customId.slice('ticket_force_unclaim_'.length);
+        if(interaction.channelId!==channelId)return interaction.reply({content:'Use this control inside its own ticket.',flags:MessageFlags.Ephemeral});
+        const ticket=await tickets.getOrRecover(guildId,channelId,interaction.client,cfg,interaction.channel);
+        if(!ticket||ticket.closedAt||ticket.closingAt)return interaction.reply({content:'This ticket is not active.',flags:MessageFlags.Ephemeral});
+        if(interaction.user.id===ticket.userId||(!isOwner(interaction)&&!perms.isManager(interaction.member,cfg)))return interaction.reply({content:'Only management or ownership may force unclaim a ticket.',flags:MessageFlags.Ephemeral});
+        await interaction.deferReply({flags:MessageFlags.Ephemeral});
+        const latest=tickets.get(guildId,channelId);
+        if(!latest||latest.closedAt||latest.closingAt)return interaction.editReply('This ticket is no longer active.');
+        const order=latest.orderId?orders.findOrder(guildId,latest.orderId):null;
+        if(latest.orderId&&!order)return interaction.editReply('Linked order not found; no assignment was changed.');
+        if(!latest.claimedBy&&!order?.designerId)return interaction.editReply('This ticket is already unclaimed.');
+        const previous=latest.claimedBy||order?.designerId;
+        const updated=tickets.update(guildId,channelId,{claimedBy:null,claimedAt:null,unclaimedBy:interaction.user.id,unclaimedAt:Date.now(),previousAssignee:previous});
+        try{
+            if(order){const record=orders.updateOrder(guildId,order.id,{designerId:null});await orderProgress.refresh(interaction.client,guildId,cfg,record);}
+            else if(!await ticketTransfer.refreshCard(interaction.channel,{...updated,guildId},cfg,interaction.client.user.id))return interaction.editReply('Assignment cleared. Original card not found; use /ticket refresh.');
+        }catch(error){return interaction.editReply('Assignment cleared, but the card could not be refreshed: '+error.message);}
+        return interaction.editReply('Ticket force unclaimed. It is available for reassignment.');
+    }
     if (customId.startsWith('ticket_claim_')) {
         const channelId = customId.replace('ticket_claim_', '');
         const ticket = await tickets.getOrRecover(guildId,channelId,interaction.client,cfg,interaction.channel);
@@ -584,13 +606,9 @@ async function handleButton(interaction) {
         await interaction.deferReply({flags:MessageFlags.Ephemeral});
         const updated = tickets.update(guildId, channelId, { claimedBy: interaction.user.id, claimedAt: Date.now() });
         if(specialTickets.routing(updated.type)){
-            // Keep confidential report evidence and management details in the
-            // original opening embed instead of replacing it with generic support text.
-            await interaction.channel.send({
-                content:'Ticket claimed by <@'+interaction.user.id+'>.',
-                allowedMentions:{parse:[]}
-            }).catch(error=>console.warn('[tickets] Claim note could not be posted:',error.message));
-            return interaction.editReply('Ticket successfully claimed. Original details were preserved.');
+            try{await ticketTransfer.refreshCard(interaction.channel,{...updated,guildId},cfg,interaction.client.user.id);}
+            catch(error){return interaction.editReply('Ticket claimed, but its original card could not be updated.');}
+            return interaction.editReply('Ticket successfully claimed.');
         }
         if(updated.type==='order' && updated.orderId){ const record=orders.updateOrder(guildId,updated.orderId,{designerId:interaction.user.id}); await orderProgress.refresh(interaction.client,guildId,cfg,record); }
         const embed = ticket.type === 'order'
@@ -894,9 +912,10 @@ async function handleModal(interaction) {
                 (ticketStaffRoleIds.length?'\n<@&'+ticketStaffRoleIds[0]+'>':''),
             allowedMentions:{parse:[],users:[interaction.user.id],roles:ticketStaffRoleIds}
         });
-        await channel.send(ticketCards.ticket(cfg,{
+        const card=await channel.send(ticketCards.ticket(cfg,{
             type:'support',channelId:channel.id,userId:interaction.user.id,reason
         }));
+        if(card?.id)tickets.update(guildId,channel.id,{ticketCardMessageId:card.id});
         await interaction.editReply(`Ticket opened: <#${channel.id}>`);
         return;
     }
