@@ -200,5 +200,22 @@ async function flush(){
     await queue;
     if(failures.size)throw Error(lastError||'Cloud sync has unresolved writes');
 }
+// Wait for the selected store's current writes, not failures in unrelated stores.
+async function flushStore(name){
+ if(!enabled())return {enabled:false,saved:false};
+ if(!ready)throw Error('Cloud storage is not ready');
+ for(let n=0;n<3;n++){
+  const entry=latest.get(name);
+  if(!entry)return {enabled:true,saved:true};
+  if(!entry.active){
+   if(failures.get(name)?.permanent)throw Error('Cloud configuration error for '+name);
+   submit(name,entry);
+  }
+  await queue;
+  if(!latest.has(name))return {enabled:true,saved:true};
+  if(failures.has(name))throw Error('Cloud sync not confirmed for '+name);
+ }
+ throw Error('Cloud updates still pending for '+name);
+}
 function status(){return{enabled:enabled(),ready,healthy,pending,queued,lastError,unsynced:latest.size,failedStores:[...failures.keys()]};}
-module.exports={enabled,bootstrap,stage,enqueue,flush,status,settings};
+module.exports={enabled,bootstrap,stage,enqueue,flush,flushStore,status,settings};
