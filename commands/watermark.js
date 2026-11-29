@@ -82,8 +82,8 @@ module.exports = {
 
     async execute(interaction) {
         const cfg = config.getConfig(interaction.guildId);
-        if (!perms.isStaff(interaction.member, cfg)) {
-            return interaction.reply({ content: 'Only staff can stamp the shop watermark onto an image.', flags: MessageFlags.Ephemeral });
+        if (!perms.isStaff(interaction.member, cfg) && !perms.isDesigner(interaction.member, cfg)) {
+            return interaction.reply({ content: 'Only the Design Team and authorized staff can watermark images.', flags: MessageFlags.Ephemeral });
         }
 
         const attachment = interaction.options.getAttachment('image', true);
