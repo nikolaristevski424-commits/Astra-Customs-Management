@@ -42,9 +42,16 @@ function baseContainer(cfg, bannerKey = null) {
     return container;
 }
 
-// All ticket entry points use the same four-type menu and server emoji.
+// All ticket entry points use the same four-type menu and department-specific emojis.
 // Discord's select option emoji displays before the option label.
 const TICKET_EMOJI=Object.freeze({id:'1559204224556863521',name:'ticketsupportroleicon'});
+const TICKET_EMOJIS=Object.freeze({
+    support:Object.freeze({id:'1490713671423361225',name:'tickets'}),
+    management:Object.freeze({id:'1489813089019891874',name:'clipboard'}),
+    marketplace:Object.freeze({id:'1490713374705586216',name:'dono'}),
+    report:TICKET_EMOJI
+});
+function ticketEmojiText(type){const emoji=TICKET_EMOJIS[type];return '<:'+emoji.name+':'+emoji.id+'>';}
 const TICKET_CHOICES=Object.freeze([
     {label:'Support Ticket',value:'support',description:'Orders, payments, delivery or general help'},
     {label:'Management Ticket',value:'management',description:'Contact the Astra Customs management team'},
@@ -57,7 +64,7 @@ function ticketSelectRow(){
             .setCustomId('astra_ticket_type')
             .setPlaceholder('Choose a ticket type...')
             .setMinValues(1).setMaxValues(1)
-            .addOptions(TICKET_CHOICES.map(choice=>({...choice,emoji:{...TICKET_EMOJI}})))
+            .addOptions(TICKET_CHOICES.map(choice=>({...choice,emoji:{...TICKET_EMOJIS[choice.value]}})))
     );
 }
 
@@ -104,10 +111,10 @@ function ticketsPanel(cfg) {
     container.addSeparatorComponents(new SeparatorBuilder());
     container.addTextDisplayComponents(new TextDisplayBuilder().setContent(
        '**01  /  CHOOSE A DEPARTMENT**\n'+
-       '🎫 **General Support** — Purchases, orders, payments and delivery\n'+
-       '🛡️ **Management** — Escalations and private management requests\n'+
-       '⚑ **Report a User** — Confidential reports and supporting evidence\n'+
-       '🛒 **Marketplace** — Paid ads, sponsored giveaways and queue upgrades'
+       ticketEmojiText('support')+' **General Support** — Purchases, orders, payments and delivery\n'+
+       ticketEmojiText('management')+' **Management** — Escalations and private management requests\n'+
+       ticketEmojiText('report')+' **Report a User** — Confidential reports and supporting evidence\n'+
+       ticketEmojiText('marketplace')+' **Marketplace** — Paid ads, sponsored giveaways and queue upgrades'
     ));
     container.addTextDisplayComponents(new TextDisplayBuilder().setContent(
         '**02  /  OPEN YOUR TICKET**\nChoose an option below to get started.\n'+
@@ -355,6 +362,7 @@ module.exports = {
     statusLegend,
     TICKET_CHOICES,
     TICKET_EMOJI,
+    TICKET_EMOJIS,
     withoutTicketControls,
     async refreshPanels(client,guildId,{discover=false}={}){
         const cfg=config.getConfig(guildId);
