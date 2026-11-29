@@ -22,7 +22,8 @@ const CATEGORIES = [
     { name: '📋 Panels & status', value: '`/panel order-status|tickets|order|applications|portfolio|affiliations|honeypot`, `/dashboard`, `/status`, `/text edit`' },
     { name: '📈 Activity', value: '`/activity check` — executive role activity check with live reactions' },
     { name: '🏆 Leaderboards', value: '`/leaderboard designers|credits` — top designers and store-credit rankings' },
-    { name: '🤖 Bot Info', value: '`/help`, `/ping`' },
+    { name: '📘 Team Handbooks', value: '`/handbook designer|support|moderator|hr|manager|partnership|qc|executive` — private role-specific guides; `/handbook directory` — all installed commands (team only).' },
+    { name: '🤖 Bot Info', value: '`/help`, `/ping`, `/health` (staff)' },
 ];
 
 module.exports = {
@@ -42,6 +43,7 @@ module.exports = {
             intro:'Use the slash commands below to manage commissions, payments, the community and Astra Customs staff.',
             details:chunks,
             note:'**Quick links**  \`/panel tickets\` · \`/panel order\` · \`/panel order-status\`\n'+
+                 '**Unlimited open requests**  Customers can open multiple orders and tickets.\n'+
                  '**Instant staff close**  \`/close\`  ·  **Customer closure request**  \`/close-request\`',
             accentColor:COLORS.primary,ephemeral:true
         }));
