@@ -184,7 +184,7 @@ module.exports = {
                 let ticketId;try{ticketId=sponsoredQueue.ticketFor(guildId,buyer.id,interaction.options.getChannel('ticket')?.id,interaction.channelId);}catch(e){return interaction.editReply(e.message);}
                 const item=sponsoredQueue.add(guildId,{ticketId,kind:'giveaway',tier,buyerId:buyer.id,server:sponsor.slice(0,100),body:prize.slice(0,500),invite,requestedAt,pingType,pingRoleId:pingRole?.id||null,durationMs,winnerCount,channelIdOverride:target?.id||null});
                 const entry=sponsoredQueue.schedule(sponsoredQueue.state(guildId)).find(x=>x.id===item.id);
-                await interaction.editReply('Sponsored giveaway #'+item.id+' queued at position #'+entry.position+' · estimated <t:'+Math.floor(entry.due/1000)+':F>.');
+                await interaction.editReply('Sponsored giveaway #'+item.id+' queued at position #'+entry.position+' · estimated <t:'+Math.floor(entry.due/1000)+':F>.'+await sponsoredQueue.persist());
                 await sponsoredQueue.tickGuild(interaction.client,guildId);
                 return;
             }
