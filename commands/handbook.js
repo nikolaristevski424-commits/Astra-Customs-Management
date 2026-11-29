@@ -1,4 +1,4 @@
-const {SlashCommandBuilder,MessageFlags}=require('discord.js');
+const {SlashCommandBuilder,MessageFlags,ActionRowBuilder,StringSelectMenuBuilder,ButtonBuilder,ButtonStyle,ModalBuilder,TextInputBuilder,TextInputStyle}=require('discord.js');
 const config=require('../utils/config');
 const perms=require('../utils/permissions');
 const {isExecutive}=require('../utils/env');
@@ -249,72 +249,117 @@ const WORKFLOW={
  ]
 };
 
-function guideCard(cfg,key,available,record={version:1,sections:{}}){
-  const guide=GUIDE[key];
-  if(!guide)throw Error('Unknown handbook');
-  const format=steps=>steps.map((step,i)=>String(i+1).padStart(2,'0')+'. '+step).join('\n');
-  return makeCard(cfg,{title:guide.label,subtitle:'ASTRA CUSTOMS  /  INTERNAL PLAYBOOK  /  VERSION '+record.version,
-    bannerKey:guide.bannerKey,accentColor:guide.accent,ephemeral:true,intro:record.sections.intro||guide.intro,
-    details:[
-      '**01  /  GETTING STARTED**\n'+(record.sections.first||format(guide.first)),
-      '**02  /  DAY-TO-DAY OPERATIONS**\n'+(record.sections.daily||format(guide.daily)),
-      '**03  /  PRACTICAL WORKFLOW**\n'+(record.sections.workflow||format(WORKFLOW[key])),
-      '**04  /  COMMANDS FOR YOUR WORKFLOW**\n'+lines(guide.commands,available)
-    ],
-    note:(record.sections.note||guide.note)+'\n\n**Full command catalog:** /handbook directory  ·  **Terms:** https://astra-customs-terms.vercel.app/'+'\n\n**Acknowledge this version:** /handbook acknowledge team:'+key+' version:'+record.version+'\n**Staff resources:** /staff hub  ·  /staff tasks list'});
+const SECTIONS={intro:'Overview',first:'Getting started',daily:'Daily operations',workflow:'Practical workflows',commands:'Command reference',note:'Policies & escalation'};
+const sectionKeys=Object.keys(SECTIONS);
+const format=steps=>steps.map((step,i)=>String(i+1).padStart(2,'0')+'. '+step).join('\n\n');
+function sectionText(role,section,available,record){
+  const g=GUIDE[role],custom=record.sections?.[section];
+  if(custom)return custom;
+  if(section==='first'||section==='daily')return format(g[section]);
+  if(section==='workflow')return format(WORKFLOW[role]);
+  if(section==='commands')return lines(g.commands,available)||'No matching commands are currently installed.';
+  return g[section];
 }
-module.exports={GUIDE,memberStatus,guideCard,directoryCard,paths,availablePaths,
-  data:new SlashCommandBuilder().setName('handbook')
-    .setDescription('Private role-specific onboarding and operational command guides.')
-    .addSubcommand(s=>s.setName('designer').setDescription('Design Team: orders, QC, earnings and payouts'))
-    .addSubcommand(s=>s.setName('support').setDescription('Support: tickets and customer service'))
-    .addSubcommand(s=>s.setName('moderator').setDescription('Moderators: reports and policy escalations'))
-    .addSubcommand(s=>s.setName('hr').setDescription('HR: staff records and discipline'))
-    .addSubcommand(s=>s.setName('manager').setDescription('Managers: daily shop operations'))
-    .addSubcommand(s=>s.setName('partnership').setDescription('Partnership Team: outreach and verification'))
-    .addSubcommand(s=>s.setName('qc').setDescription('Quality Control: review workflow'))
-    .addSubcommand(s=>s.setName('executive').setDescription('Executives: approvals, checks and oversight'))
-    .addSubcommand(s=>s.setName('directory').setDescription('All installed slash commands (staff only)'))
-    .addSubcommand(s=>s.setName('acknowledge').setDescription('Confirm you read a specific handbook version')
-       .addStringOption(o=>o.setName('team').setDescription('Your team').setRequired(true).addChoices(...ops.ROLES.map(value=>({name:value,value}))))
-       .addIntegerOption(o=>o.setName('version').setDescription('Version shown on the handbook').setRequired(true).setMinValue(1)))
-    .addSubcommand(s=>s.setName('edit').setDescription('Executive-only: revise a handbook section or restore its default')
-       .addStringOption(o=>o.setName('team').setDescription('Team handbook').setRequired(true).addChoices(...ops.ROLES.map(value=>({name:value,value}))))
-       .addStringOption(o=>o.setName('section').setDescription('Section to revise').setRequired(true)
-          .addChoices({name:'Introduction',value:'intro'},{name:'Getting started',value:'first'},{name:'Daily operations',value:'daily'},{name:'Practical workflow',value:'workflow'},{name:'Escalation and notes',value:'note'}))
-       .addStringOption(o=>o.setName('text').setDescription('Replacement text; omit only when reset is true').setMaxLength(1600))
-       .addBooleanOption(o=>o.setName('reset').setDescription('Restore this section to its built-in default'))),
-  async execute(interaction){
-    const cfg=config.getConfig(interaction.guildId);
-    const key=interaction.options.getSubcommand();
-    const roles=memberStatus(interaction,cfg);
-    if(key==='acknowledge'||key==='edit'){
-      const ui=require('../utils/staffUI');
-      const role=interaction.options.getString('team',true);
-      try{
-        if(key==='acknowledge'){
-          if(!ui.teamAccess(roles,role))return ui.deny(interaction);
-          const entry=ops.acknowledge(interaction.guildId,interaction.user.id,role,interaction.options.getInteger('version',true));
-          return interaction.reply(ui.card(cfg,'Handbook Acknowledged',GUIDE[role].label+' · Version '+entry.version,
-            ['**Recorded:** '+ui.timestamp(entry.at),'You can return to the guide anytime.'],
-            'This records your acknowledgement of the handbook, not a new role or contract.'));
-        }
-        if(!ui.canEditDocs(interaction))return ui.deny(interaction,'Only configured executives and ownership may edit handbooks.');
-        const reset=interaction.options.getBoolean('reset')===true,text=interaction.options.getString('text');
-        if((reset&&text)||(!reset&&!text?.trim()))return ui.deny(interaction,'Provide replacement text or reset:true, not both.');
-        const result=ops.editHandbook(interaction.guildId,role,interaction.options.getString('section',true),reset?null:text,interaction.user.id);
-        return interaction.reply(ui.card(cfg,'Handbook Updated',GUIDE[role].label+' · New version '+result.version,
-           ['The guide has been revised. Previous acknowledgements are retained; quiz results and published waves are unaffected.'],
-           'Assessment settings and command permissions remain unchanged. View the result with /handbook '+role+'.'));
-      }catch(e){return ui.expectedError(interaction,e);}
-    }
-    if(key==='directory'){
-      if(!roles.internal)return interaction.reply({content:'The staff directory is available to Astra Customs team members only. Use /help for public commands.',flags:MessageFlags.Ephemeral});
-      return interaction.reply(directoryCard(cfg,paths(interaction.client)));
-    }
-    if(!roles[key] && !roles.ownership && !roles.executive){
-      return interaction.reply({content:'This handbook is for the '+GUIDE[key].label+' role. Ask management if you need the appropriate team role.',flags:MessageFlags.Ephemeral});
-    }
-    return interaction.reply(guideCard(cfg,key,paths(interaction.client),ops.handbook(interaction.guildId,key)));
+function id(i,action,...args){return ['hb',i.user.id,action,...args].join(':');}
+function button(i,label,action,args=[],style=ButtonStyle.Secondary,disabled=false){
+ return new ButtonBuilder().setCustomId(id(i,action,...args)).setLabel(label).setStyle(style).setDisabled(disabled);
+}
+function row(...components){return new ActionRowBuilder().addComponents(...components);}
+function select(i,action,placeholder,options,...args){
+ return row(new StringSelectMenuBuilder().setCustomId(id(i,action,...args)).setPlaceholder(placeholder).addOptions(options));
+}
+function home(i,cfg,roles){
+ const allowed=ops.ROLES.filter(r=>require('../utils/staffUI').teamAccess(roles,r));
+ const options=allowed.map(r=>({label:GUIDE[r].label,value:r,description:'Open the '+GUIDE[r].label.replace(' Handbook','')+' reference'}));
+ options.push({label:'Staff command directory',value:'directory',description:'Browse installed commands and descriptions'});
+ return makeCard(cfg,{title:'Staff Handbook Library',subtitle:'ASTRA CUSTOMS  /  KNOWLEDGE CENTRE',bannerKey:'guidelines',ephemeral:true,
+ intro:'Everything you need to operate confidently at Astra Customs. Select your department below to get started.',
+ details:['**Your reference library**\n'+allowed.map(r=>'• '+GUIDE[r].label).join('\n'),'**Inside each guide**\nOverview, onboarding, daily responsibilities, workflows, commands and escalation policies.'],
+ note:'Handbooks are independent of Academy quizzes. Staff can return anytime; executives can edit sections directly.',
+ rows:[select(i,'team','Choose your handbook',options)]});
+}
+function guideCard(cfg,key,available,record={version:1,sections:{}},section='intro',i=null){
+ const guide=GUIDE[key];if(!guide||!sectionKeys.includes(section))throw Error('Unknown handbook section.');
+ const rows=[];
+ let status='';
+ if(i){
+  const ack=ops.progress(i.guildId,i.user.id,key).acknowledged;
+  status=ack?'Acknowledged':'Not acknowledged';
+  rows.push(select(i,'section','Jump to a section',sectionKeys.map(k=>({label:SECTIONS[k],value:k,default:k===section})),key));
+  const index=sectionKeys.indexOf(section);
+  const buttons=[button(i,'Library','home'),button(i,'Previous','page',[key,sectionKeys[Math.max(0,index-1)]],ButtonStyle.Secondary,index===0),
+   button(i,'Next','page',[key,sectionKeys[Math.min(sectionKeys.length-1,index+1)]],ButtonStyle.Primary,index===sectionKeys.length-1),
+   button(i,ack?'Acknowledged':'Acknowledge','ack',[key,section,record.version],ButtonStyle.Success,ack)];
+  if(section!=='commands'&&require('../utils/staffUI').canEditDocs(i))buttons.push(button(i,'Edit section','edit',[key,section,record.version]));
+  rows.push(row(...buttons));
+ }
+ return makeCard(cfg,{title:guide.label,subtitle:'REFERENCE GUIDE  /  VERSION '+record.version+'  /  '+(sectionKeys.indexOf(section)+1)+' OF '+sectionKeys.length,
+ bannerKey:guide.bannerKey,accentColor:guide.accent,ephemeral:true,intro:'## '+SECTIONS[section],
+ details:[sectionText(key,section,available,record)],
+ note:(status?'**Guide status:** '+status+'\n':'')+'Staff resources: /staff hub · /staff tasks list\nTerms: https://astra-customs-terms.vercel.app/',rows});
+}
+function directoryEntries(available){
+ const result=[];
+ for(const cmd of available){
+  const subs=(cmd.options||[]).filter(o=>o.type===1||o.type===2);
+  if(!subs.length)result.push({name:'/'+cmd.name,desc:cmd.description});
+  for(const sub of subs){
+   if(sub.type===1)result.push({name:'/'+cmd.name+' '+sub.name,desc:sub.description});
+   else for(const leaf of (sub.options||[]).filter(o=>o.type===1))result.push({name:'/'+cmd.name+' '+sub.name+' '+leaf.name,desc:leaf.description});
   }
+ }
+ return result;
+}
+function portalDirectory(cfg,available,i,page=0){
+ const entries=directoryEntries(available),size=15,total=Math.max(1,Math.ceil(entries.length/size));
+ page=Math.max(0,Math.min(total-1,Number(page)||0));
+ const content=entries.slice(page*size,(page+1)*size).map(e=>'**'+e.name+'** — '+String(e.desc||'Bot command').slice(0,100)).join('\n\n');
+ return makeCard(cfg,{title:'Staff Command Directory',subtitle:'LIVE CATALOG  /  '+entries.length+' COMMAND PATHS',bannerKey:'guidelines',ephemeral:true,
+ intro:'Browse installed commands. Individual commands still enforce their own permissions.',
+ details:[content||'No commands installed.'],note:'Page '+(page+1)+' of '+total,
+ rows:[row(button(i,'Library','home'),button(i,'Previous','directory',[page-1],ButtonStyle.Secondary,page===0),button(i,'Next','directory',[page+1],ButtonStyle.Primary,page===total-1))]});
+}
+function denied(i,content){return i.reply({content,flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}});}
+function update(i,payload){return i.update({...payload,flags:MessageFlags.IsComponentsV2});}
+async function handle(i){
+ const [prefix,owner,action,role,section,version]=String(i.customId||'').split(':');
+ if(prefix!=='hb'||owner!==i.user.id)return denied(i,'Open your own /handbook library to use these controls.');
+ const cfg=config.getConfig(i.guildId),roles=memberStatus(i,cfg),ui=require('../utils/staffUI');
+ if(!roles.internal)return denied(i,'The handbook library is only available to Astra Customs team members.');
+ const available=paths(i.client);
+ if(action==='home')return update(i,home(i,cfg,roles));
+ if(action==='directory')return update(i,portalDirectory(cfg,available,i,role));
+ const team=action==='team'?i.values?.[0]:role;
+ if(action==='team'&&team==='directory')return update(i,portalDirectory(cfg,available,i));
+ if(!ui.teamAccess(roles,team))return denied(i,'You do not have access to that handbook.');
+ const part=action==='team'?'intro':action==='section'?i.values?.[0]:section;
+ if(!sectionKeys.includes(part))return denied(i,'That handbook section does not exist.');
+ const record=ops.handbook(i.guildId,team);
+ const render=()=>guideCard(cfg,team,available,ops.handbook(i.guildId,team),part,i);
+ if(['team','section','page'].includes(action))return update(i,render());
+ if(action==='ack'){
+  if(Number(version)!==record.version)return denied(i,'The handbook changed. Reopen /handbook and review the current version.');
+  ops.acknowledge(i.guildId,i.user.id,team,record.version);
+  return update(i,render());
+ }
+ if(!['edit','save'].includes(action)||part==='commands')return denied(i,'Unknown or unavailable handbook action.');
+ if(!ui.canEditDocs(i))return denied(i,'Only configured executives and ownership may edit handbooks.');
+ if(Number(version)!==record.version)return denied(i,'The handbook changed. Reopen /handbook before editing.');
+ if(action==='edit'){
+  const field=new TextInputBuilder().setCustomId('text').setLabel('Replacement text (blank restores default)').setStyle(TextInputStyle.Paragraph).setRequired(false).setMaxLength(1600);
+  const existing=sectionText(team,part,available,record);
+  if(existing&&existing.length<=1600)field.setValue(existing);
+  return i.showModal(new ModalBuilder().setCustomId(id(i,'save',team,part,record.version)).setTitle('Edit '+SECTIONS[part]).addComponents(row(field)));
+ }
+ const text=i.fields.getTextInputValue('text').trim();
+ ops.editHandbook(i.guildId,team,part,text||null,i.user.id);
+ return i.reply(render());
+}
+module.exports={GUIDE,memberStatus,guideCard,directoryCard,paths,availablePaths,home,handle,portalDirectory,
+ data:new SlashCommandBuilder().setName('handbook').setDescription('Open the private Astra Customs handbook library.'),
+ async execute(i){
+  const cfg=config.getConfig(i.guildId),roles=memberStatus(i,cfg);
+  if(!roles.internal)return denied(i,'The handbook library is only available to Astra Customs team members.');
+  return i.reply(home(i,cfg,roles));
+ }
 };
