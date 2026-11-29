@@ -1,3 +1,4 @@
+const {editV2}=require('../utils/componentMessages');
 const { withFooter } = require('../utils/footerBranding');
 // Closes activity checks after 24 hours and records a Notice for each
 // member who was in the selected role when the check was posted but did
@@ -121,10 +122,10 @@ async function processCheck(client, guildId, guild, cfg, record) {
             const messageChannel = await client.channels.fetch(record.channelId);
             const message = await messageChannel.messages.fetch(record.messageId);
             const updatedRecord = activity.find(guildId, record.id);
-            await message.edit(withFooter({
+            await message.edit(editV2({
                 embeds: [activityCmd.buildEmbed(cfg, updatedRecord, targetIds.length)],
                 components: [activityCmd.buildRow(updatedRecord)],
-            }));
+            },message,cfg));
         } catch (error) {
             console.error(`[activityCheckExpiry] Could not close activity check #${record.id} in guild ${guildId}:`, error.message);
         }

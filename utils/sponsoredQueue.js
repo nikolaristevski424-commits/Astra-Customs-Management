@@ -3,9 +3,10 @@ const tickets=require('./tickets');
 const config=require('./config');
 const partner=require('./partnerPosts');
 const giveaways=require('./giveaways');
+const {asV2,editV2}=require('./componentMessages');
 const {withFooter}=require('./footerBranding');
 const {bannerUrl}=require('./visualSystem');
-const {EmbedBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle}=require('discord.js');
+const {EmbedBuilder,ActionRowBuilder,ButtonBuilder,ButtonStyle,ContainerBuilder,TextDisplayBuilder,SeparatorBuilder,MediaGalleryBuilder,MessageFlags,StringSelectMenuBuilder}=require('discord.js');
 const DAY=86400000, NAME='sponsoredQueue';
 const running=new Set();
 const notifying=new Set();
@@ -34,7 +35,7 @@ function captureChanges(s,before,after){
   item.queueNotices.push({id:item.noticeCounter,previous:prev,current:next});
  }
 }
-function paidBanner(){return process.env.PAID_AD_BANNER_URL||bannerUrl('promotion');}
+function paidBanner(){return process.env.PAID_AD_BANNER_URL||'https://raw.githubusercontent.com/nikolaristevski424-commits/Astra-Customs-Management/main/assets/banners/paid-ad-banner.webp';}
 function gap(ping){return (ping==='everyone'?5:3)*DAY;}
 function parseDate(value){
  const s=String(value||'').trim();
@@ -95,23 +96,51 @@ function cancel(guildId,id){const x=state(guildId).items.find(x=>x.id===Number(i
 function recordPanel(guildId,type,channelId,messageId,giveawayChannelId){mutate(guildId,s=>{s.panels={shared:{channelId,messageId}};if(giveawayChannelId)s.giveawayChannelId=giveawayChannelId;return s;});}
 function clean(s,max=100){return String(s||'').replace(/[@<>*_~`|]/g,'').slice(0,max);}
 function panelPayload(cfg,guildId,type){
- const s=state(guildId),all=schedule(s),entries=all;
+ const s=state(guildId),all=schedule(s);
  const blocked=all.some(x=>x.status==='posting'||x.status==='review');
- const title='Paid Ads & Sponsored Giveaways';
- const lines=entries.slice(0,10).map(x=>'**#'+x.position+' · '+clean(x.server)+'** · '+(x.kind==='ad'?'Ad':'Giveaway')+' · '+(x.tier||'standard')+' — '+(x.status==='queued'?'<t:'+Math.floor(x.due/1000)+':F>':'Awaiting ownership review')+' · '+(x.pingType==='everyone'?'Everyone':x.pingType==='here'?'Here':x.pingType));
- const embed=new EmbedBuilder().setTitle(title).setColor(0x6178dc)
-  .setDescription('**'+entries.length+' pending in the shared queue**\n\n'+(lines.join('\n')||'No scheduled sponsorships.')+
-    (entries.length>10?'\n… and '+(entries.length-10)+' more.':'')+
-    '\n\n**Posting schedule**\n5 days after @everyone; 3 days after @here or other pings. Priority (350 Robux) takes the next regular slot. Instant (499 Robux) bypasses the regular cooldown, but never posts twice on the same Chicago calendar day. Dates are estimates.'+(blocked?'\nQueue paused for delivery verification.':''))
-  .setImage(paidBanner()).setFooter({text:'Astra Customs | Sponsorships'});
- return withFooter({embeds:[embed],allowedMentions:{parse:[]}},cfg);
+ const box=new ContainerBuilder().setAccentColor(0x6178dc);
+ const block=content=>box.addTextDisplayComponents(new TextDisplayBuilder().setContent(content));
+ const divider=()=>box.addSeparatorComponents(new SeparatorBuilder());
+ box.addMediaGalleryComponents(new MediaGalleryBuilder().addItems([{media:{url:paidBanner()}}]));
+ block('## Paid Ads & Sponsored Giveaways\nPromote your community to Astra Customs. View the live schedule and compare posting options below.');
+ divider();
+ block('### Live queue\n**'+all.length+'** pending · **'+all.filter(x=>x.kind==='ad').length+'** ads · **'+all.filter(x=>x.kind==='giveaway').length+'** giveaways'+(blocked?'\n⚠️ Posting paused for delivery verification.':''));
+ if(!all.length)block('No sponsorships are currently waiting. Your booking could be next.');
+ else{
+  const lines=all.slice(0,10).map(x=>'**#'+x.position+' — '+clean(x.server,70)+'**\n'+(x.kind==='ad'?'Advertisement':'Sponsored giveaway')+' · '+(x.tier||'standard').toUpperCase()+' · '+(x.pingType==='everyone'?'Everyone':x.pingType==='here'?'Here':x.pingType)+'\n'+(x.status==='queued'?'Estimated: <t:'+Math.floor(x.due/1000)+':F>':'Awaiting ownership review'));
+  block(lines.join('\n\n')+(all.length>10?'\n\n-# '+(all.length-10)+' additional bookings.':''));
+ }
+ divider();
+ block('### Posting options\n**Standard** — Regular queue.\n**Priority · 350 Robux** — Skip standard bookings and take the next regular slot.\n**Instant · 499 Robux** — Posts today, or the following available calendar day if today is occupied.');
+ divider();
+ block('### Scheduling rules\n**Everyone ping:** 5-day cooldown\n**Here ping:** 3-day cooldown\nInstant overrides the cooldown and shifts the remaining schedule. Dates are estimates, not guaranteed reservations.');
+ block('-# To purchase a sponsorship or upgrade, open a Marketplace ticket in the Support Center: <#1497580809752805456>.');
+ const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sponsor_calculator').setLabel('Queue Calculator').setEmoji('🧮').setStyle(ButtonStyle.Primary));
+ return withFooter({flags:MessageFlags.IsComponentsV2,components:[box,row],allowedMentions:{parse:[]}},cfg);
+}
+function estimate(s,pingType,now=Date.now()){
+ const id=Math.max(s.counter||1,1+Math.max(0,...s.items.map(x=>x.id)));
+ return TIERS.map(t=>{const next={id,requestedAt:now,status:'queued',tier:t.value,pingType};const item=schedule({...s,items:[...s.items,next]},now).find(x=>x.id===id);return{tier:t.value,position:item.position,due:item.due};});
+}
+function calculatorPayload(guildId,ping='here'){
+ const s=state(guildId),cfg=config.getConfig(guildId),results=estimate(s,ping);
+ const box=new ContainerBuilder().setAccentColor(0x6178dc);
+ const block=content=>box.addTextDisplayComponents(new TextDisplayBuilder().setContent(content));
+ box.addMediaGalleryComponents(new MediaGalleryBuilder().addItems([{media:{url:paidBanner()}}]));
+ block('## Queue Calculator\nCompare your estimated posting position and date if you purchase now.\n**Ping:** '+(ping==='everyone'?'Everyone':'Here'));
+ box.addSeparatorComponents(new SeparatorBuilder());
+ for(const r of results){const label=r.tier==='priority'?'Priority · 350 Robux':r.tier==='instant'?'Instant · 499 Robux':'Standard';block('**'+label+'**\nPosition #'+r.position+' · <t:'+Math.floor(r.due/1000)+':F>\n-# <t:'+Math.floor(r.due/1000)+':R>');}
+ box.addSeparatorComponents(new SeparatorBuilder());
+ block((s.items.some(x=>['review','posting'].includes(x.status))?'⚠️ The queue is paused; dates may change.\n':'')+'-# Estimates use the live shared queue and Chicago calendar days. This does not reserve a slot or charge Robux.');
+ const row=new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('sponsor_calculator_ping').setPlaceholder('Select your ping type').addOptions({label:'Here ping',value:'here',default:ping==='here'},{label:'Everyone ping',value:'everyone',default:ping==='everyone'}));
+ return withFooter({flags:MessageFlags.IsComponentsV2,components:[box,row],allowedMentions:{parse:[]}},cfg);
 }
 async function refresh(client,guildId){
  const s=state(guildId),cfg=config.getConfig(guildId);
  for(const [kind,p] of Object.entries(s.panels)){
   try{const ch=await client.channels.fetch(p.channelId);if(ch?.guildId!==guildId)continue;
    const msg=await ch.messages.fetch(p.messageId);if(msg.author.id!==client.user.id)continue;
-   await msg.edit(panelPayload(cfg,guildId,kind));
+   await msg.edit(editV2(panelPayload(cfg,guildId,kind),msg,cfg));
   }catch(e){console.warn('[sponsoredQueue] panel refresh:',e.message);}
  }
 }
@@ -157,7 +186,7 @@ async function notifyPositions(client,guildId){
    const due=at=>!at||Date.now()-at>=6*3600000;
    if(!pending.dmSent&&due(pending.attemptAt)){
     saveEvent({attemptAt:Date.now()});
-    try{const user=await client.users.fetch(entry.buyerId);await user.send(queueNoticePayload(cfg,entry,event));saveEvent({dmSent:true});}
+    try{const user=await client.users.fetch(entry.buyerId);await user.send(asV2(queueNoticePayload(cfg,entry,event),cfg));saveEvent({dmSent:true});}
     catch(e){console.warn('[sponsoredQueue] Buyer DM unavailable for #'+entry.id+': '+e.message);}
    }
    if(!pending.ticketSent&&due(pending.ticketAttemptAt)){
@@ -171,7 +200,7 @@ async function notifyPositions(client,guildId){
       if(channel?.guildId!==guildId||!channel.send||channel.parentId!==require('./specialTickets').CATEGORY_ID)throw Error('Invalid marketplace ticket destination');
       const latest=tickets.get(guildId,id);
       if(!latest||latest.closedAt||latest.closingAt||latest.userId!==entry.buyerId||latest.type!=='marketplace')throw Error('Ticket is no longer open');
-      await channel.send({...queueNoticePayload(cfg,entry,event),content:'<@'+entry.buyerId+'>',allowedMentions:{parse:[],users:[entry.buyerId]}});
+      await channel.send(asV2({...queueNoticePayload(cfg,entry,event),content:'<@'+entry.buyerId+'>',allowedMentions:{parse:[],users:[entry.buyerId]}},cfg));
       saveEvent({ticketSent:true});
      }catch(e){console.warn('[sponsoredQueue] Ticket update unavailable for #'+entry.id+': '+e.message);}
     }
@@ -224,7 +253,7 @@ async function tickGuild(client,guildId){
       change(guildId,x.id,{giveawayId:giveaway.id});
       payload={...pingFor(x),embeds:[command.buildEmbed(cfg,giveaway)],components:[command.buildRow(giveaway)]};
      }
-     const sent=await channel.send(withFooter(payload,cfg));
+     const sent=await channel.send(asV2(payload,cfg));
      // Record successful delivery before ancillary giveaway bookkeeping.
      markPosted(guildId,x.id,sent);
      if(giveaway)giveaways.attachMessage(guildId,giveaway.id,sent.id,sent.channelId);
@@ -240,4 +269,4 @@ function start(client){
  const run=async()=>{for(const id of client.guilds.cache.keys())try{await tickGuild(client,id);}catch(e){console.error('[sponsoredQueue]',e.message);}};
  run();const timer=setInterval(run,60000);timer.unref?.();
 }
-module.exports={state,schedule,gap,ticketFor,upgrade,captureChanges,queueNoticePayload,TIERS,localDay,nextDay,paidBanner,parseDate,add,change,cancel,markPosted,recordPanel,panelPayload,refresh,notifyPositions,tickGuild,start};
+module.exports={state,schedule,gap,estimate,calculatorPayload,ticketFor,upgrade,captureChanges,queueNoticePayload,TIERS,localDay,nextDay,paidBanner,parseDate,add,change,cancel,markPosted,recordPanel,panelPayload,refresh,notifyPositions,tickGuild,start};

@@ -1,3 +1,4 @@
+const {asV2,editV2}=require('../utils/componentMessages');
 const { withFooter } = require('../utils/footerBranding');
 const { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, userMention, ChannelType, MessageFlags } = require('discord.js');
 const config = require('../utils/config');
@@ -199,7 +200,7 @@ module.exports = {
             });
             try{
                 const ping=buildPing(giveaway);
-                const sent=await channel.send(withFooter({
+                const sent=await channel.send(asV2({
                     content:ping.content,embeds:[buildEmbed(cfg,giveaway)],
                     components:[buildRow(giveaway)],allowedMentions:ping.allowedMentions
                 },cfg));
@@ -229,7 +230,7 @@ module.exports = {
             if (updated.channelId && updated.messageId) {
                 const channel = await interaction.client.channels.fetch(updated.channelId).catch(() => null);
                 const message = await channel?.messages.fetch(updated.messageId).catch(() => null);
-                if (message) await message.edit(withFooter({ embeds: [buildEmbed(cfg, updated)], components: [buildRow(updated)] })).catch(() => {});
+                if (message) await message.edit(editV2({ embeds: [buildEmbed(cfg, updated)], components: [buildRow(updated)] },message,cfg)).catch(() => {});
             }
 
             return interaction.reply({ content: winnerAnnouncement(updated,newWinners,{reroll:true}), allowedMentions: { users: newWinners } });

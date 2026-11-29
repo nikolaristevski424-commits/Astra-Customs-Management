@@ -31,7 +31,7 @@ test('partnership keeps multiple representatives and the command runner in the p
   assert.equal(messages.length,1);
   const m=messages[0];
   assert.deepEqual(m.allowedMentions.users,['111111111111111111','222222222222222222','333333333333333333']);
-  assert.equal(m.components[0].components[0].data.url,'https://discord.gg/astracustoms');
+  assert.equal((m.components.at(-1).toJSON?.()||m.components.at(-1)).components[0].url,'https://discord.gg/astracustoms');
 });
 function makeV2(id,channelId,kind){
   const calls=[];

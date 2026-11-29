@@ -17,9 +17,9 @@ test('forum payout channel posts a real review thread and persists its location'
  const client={channels:{fetch:async ()=>channel}};
  const post=await payout.postPayout(client,guild,cfg,r);
  assert.equal(payloads.length,1);
- assert.ok(payloads[0].message.embeds.length>=1);
- assert.ok(payloads[0].message.components.length===1);
- assert.equal(payloads[0].message.components[0].components.length,3);
+ assert.ok(payloads[0].message.flags&32768);assert.match(JSON.stringify(payloads[0].message.components),/R\$150/);
+ assert.equal(payloads[0].message.components.length,2);
+ assert.equal(payloads[0].message.components.at(-1).components.length,3);
  assert.equal(post.kind,'forum');
  assert.equal(post.channelId,'111111111111111111');
  assert.equal(records.find(guild,r.id).publishedAt>0,true);
@@ -30,7 +30,7 @@ test('regular text payout channel posts a message without creating a thread',asy
  let sent=0;
  const channel={id:cfg.payoutRequestsChannelId,guildId:guild,type:ChannelType.GuildText,
    isTextBased:()=>true,isDMBased:()=>false,send:async message=>{
-     sent++;assert.ok(message.embeds.length>=1);return{id:'222222222222222222',channelId:cfg.payoutRequestsChannelId,url:'https://discord.com/channels/x/y/z'};
+     sent++;assert.ok(message.flags&32768);assert.match(JSON.stringify(message.components),/R\$150/);return{id:'222222222222222222',channelId:cfg.payoutRequestsChannelId,url:'https://discord.com/channels/x/y/z'};
    }};
  const post=await payout.postPayout({channels:{fetch:async()=>channel}},guild,cfg,r);
  assert.equal(sent,1);

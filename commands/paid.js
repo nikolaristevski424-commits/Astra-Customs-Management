@@ -9,10 +9,10 @@ function common(sub,kind){
  .addStringOption(o=>o.setName('server').setDescription('Sponsor or server name').setRequired(true).setMaxLength(100))
  .addStringOption(o=>o.setName(kind==='ad'?'ad':'prize').setDescription(kind==='ad'?'Advertisement text':'Giveaway prize').setRequired(true).setMaxLength(kind==='ad'?1500:500))
  .addStringOption(o=>o.setName('invite').setDescription('Discord server invite URL').setRequired(true).setMaxLength(200))
- .addStringOption(o=>o.setName('date').setDescription('Earliest date: YYYY-MM-DDTHH:mm-06:00 or UTC Z').setRequired(true))
  ;
 }
-function pingOptions(sub){return sub.addChannelOption(o=>o.setName('ticket').setDescription('Buyer’s open marketplace ticket (auto-detected when unique)').addChannelTypes(ChannelType.GuildText))
+function pingOptions(sub){return sub.addStringOption(o=>o.setName('date').setDescription('Optional earliest posting date (ISO time with timezone); omit for automatic scheduling'))
+ .addChannelOption(o=>o.setName('ticket').setDescription('Buyer’s open marketplace ticket (auto-detected when unique)').addChannelTypes(ChannelType.GuildText))
  .addStringOption(o=>o.setName('tier').setDescription('Confirmed purchased service level').addChoices(...queue.TIERS))
  .addStringOption(o=>o.setName('ping').setDescription('Notification type').addChoices(...partner.pingChoices))
  .addRoleOption(o=>o.setName('ping_role').setDescription('Only when ping is Selected role'));}
@@ -66,9 +66,9 @@ module.exports={data,async execute(i){
   }
   await queue.refresh(i.client,guildId);await queue.notifyPositions(i.client,guildId);return i.editReply('Review resolved.');
  }
- const buyer=i.options.getUser('buyer',true),invite=partner.normalizeInvite(i.options.getString('invite',true)),requestedAt=queue.parseDate(i.options.getString('date',true));
+ const buyer=i.options.getUser('buyer',true),invite=partner.normalizeInvite(i.options.getString('invite',true)),date=i.options.getString('date'),requestedAt=date?queue.parseDate(date):Date.now();
  const ping=partner.pingOptions(i);
- if(buyer.bot||!invite||requestedAt===null||ping.error)return i.editReply(ping.error||'Provide a human buyer, valid Discord invite and explicit date/time with timezone.');
+ if(buyer.bot||!invite||requestedAt===null||ping.error)return i.editReply(ping.error||'Choose a human buyer and valid Discord invite. Leave date blank for automatic scheduling, or enter a valid ISO date/time with timezone.');
  const durationMs=sub==='giveaway'?giveaways.parseDuration(i.options.getString('duration',true)):null;
  if(sub==='giveaway'&&(!durationMs||durationMs>30*86400000))return i.editReply('Giveaway duration must be between 1 second and 30 days.');
  const tier=i.options.getString('tier')||'standard';

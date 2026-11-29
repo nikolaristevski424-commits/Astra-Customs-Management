@@ -7,7 +7,7 @@ const checks=require('../utils/credentialChecks');
 
 const GUILD='1488378242846036070';
 const MEMBER='1255248600850497568';
-const EMOJIS={support:{id:'1490713671423361225',name:'tickets'},management:{id:'1489813089019891874',name:'clipboard'},marketplace:{id:'1490713374705586216',name:'dono'},report:{id:'1559204224556863521',name:'ticketsupportroleicon'}};
+const EMOJIS={support:{id:'1490713671423361225',name:'tickets'},management:{id:'1489813089019891874',name:'clipboard'},marketplace:{id:'1490713657058005012',name:'cart'},report:{id:'1497588083640762508',name:'siren2'}};
 const baseConfig={brandName:'Astra Customs',accentColor:'#3b82f6'};
 
 function dropdowns(payload){

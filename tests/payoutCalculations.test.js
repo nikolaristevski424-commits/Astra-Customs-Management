@@ -102,6 +102,6 @@ test('actual payout request stores computed amount and real matching role',async
   assert.equal(saved.commissionRoleId,'1497420194807808174');
   assert.equal(saved.amount,126);
   assert.equal(saved.customerDiscordUsername,'buyer_name');
-  assert.ok(result.embeds.length>0);
+  assert.ok(result.flags&32768);assert.match(JSON.stringify(result.components),/R\$126/);assert.match(JSON.stringify(result.components),/buyer_name/);
   assert.match(message,/R\$126/);
 });

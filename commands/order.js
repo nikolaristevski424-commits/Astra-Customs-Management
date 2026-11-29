@@ -1,3 +1,4 @@
+const {asV2,editV2}=require('../utils/componentMessages');
 const { withFooter } = require('../utils/footerBranding');
 const {
     SlashCommandBuilder,
@@ -308,14 +309,14 @@ module.exports = {
             const order = orders.findOrder(guildId, id);
             if (!order) return interaction.reply({ content: `No order found with ID \`#${id}\`.`, ephemeral: true });
             if(order.customerId!==interaction.user.id && !perms.isStaff(interaction.member,cfg) && !perms.isManager(interaction.member,cfg))return interaction.reply({content:'You can only view your own orders.',flags:64});
-            return interaction.reply(withFooter({ content: `Current status for order \`#${id}\`: **${order.status}**`, embeds: [orderEmbed(cfg, order)], ephemeral: true }));
+            return interaction.reply(asV2({ content: `Current status for order \`#${id}\`: **${order.status}**`, embeds: [orderEmbed(cfg, order)], ephemeral: true }));
         }
 
         if (sub === 'view') {
             const id = interaction.options.getInteger('order_id', true);
             const order = orders.findOrder(guildId, id);
             if (!order) return interaction.reply({ content: `No order found with ID \`#${id}\`.`, ephemeral: true });
-            return interaction.reply(withFooter({ embeds: [orderEmbed(cfg, order)], ephemeral: true }));
+            return interaction.reply(asV2({ embeds: [orderEmbed(cfg, order)], ephemeral: true },cfg));
         }
 
         if (sub === 'history') {
@@ -341,7 +342,7 @@ module.exports = {
                 .setDescription(lines.join('\n'))
                 .setFooter({ text: `Showing ${lines.length} of ${results.length} matching orders` });
 
-            return interaction.reply(withFooter({ embeds: [embed], ephemeral: true }));
+            return interaction.reply(asV2({ embeds: [embed], ephemeral: true },cfg));
         }
 
         if (sub === 'reset') {

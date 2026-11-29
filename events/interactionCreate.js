@@ -1,3 +1,4 @@
+const {editV2,asV2}=require('../utils/componentMessages');
 const { withFooter } = require('../utils/footerBranding');
 const {
     Events,
@@ -111,6 +112,11 @@ function supportTicketModal(){
 }
 
 async function handleSelect(interaction) {
+    if(interaction.customId==='sponsor_calculator_ping'){
+        const ping=interaction.values?.[0];
+        if(!['here','everyone'].includes(ping))return interaction.reply({content:'Choose a valid ping.',flags:MessageFlags.Ephemeral});
+        return interaction.update(require('../utils/sponsoredQueue').calculatorPayload(interaction.guildId,ping));
+    }
     if(interaction.customId==='astra_ticket_type'){
         if(!isTicketPanel(interaction.message,interaction.client?.user?.id))
             return interaction.reply({
@@ -135,6 +141,7 @@ async function handleSelect(interaction) {
 
 async function handleButton(interaction) {
     const { customId } = interaction;
+    if(customId==='sponsor_calculator')return interaction.reply({...require('../utils/sponsoredQueue').calculatorPayload(interaction.guildId),flags:MessageFlags.IsComponentsV2|MessageFlags.Ephemeral});
     if(customId.startsWith('academy:')) return require('../commands/training').handleAnswer(interaction);
     if(customId.startsWith('deadchat_vote_')||customId.startsWith('community_vote_')) return deadchatCmd.handleVote(interaction);
 
@@ -157,7 +164,7 @@ async function handleButton(interaction) {
         const updated = activityUtil.addVote(guildId, id, interaction.user.id);
         if (!updated) return interaction.reply({ content: 'This activity check is closed.', ephemeral: true });
         const memberCount = record.targetIds?.length || 0;
-        await interaction.update(withFooter({ embeds: [activityCmd.buildEmbed(cfg, updated, memberCount)], components: [activityCmd.buildRow(updated)] }));
+        await interaction.update(editV2({ embeds: [activityCmd.buildEmbed(cfg, updated, memberCount)], components: [activityCmd.buildRow(updated)] },interaction.message,cfg));
         return;
     }
 
@@ -387,7 +394,7 @@ async function handleButton(interaction) {
         });
         const row = new ActionRowBuilder().addComponents(payoutCmd.buildButtons(updated));
         try {
-            await interaction.message.edit(withFooter({ embeds: [payoutCmd.buildEmbed(cfg, updated)], components: payoutCmd.buildButtons(updated).length ? [row] : [] }));
+            await interaction.message.edit(editV2({ embeds: [payoutCmd.buildEmbed(cfg, updated)], components: payoutCmd.buildButtons(updated).length ? [row] : [] },interaction.message,cfg));
         } catch (error) {
             console.error(`[payout] Auto-send succeeded for request #${id}, but its message could not be updated:`, error);
         }
@@ -471,10 +478,7 @@ async function handleButton(interaction) {
         await interaction.editReply(leaving
             ? 'You left the giveaway for **'+giveaway.prize+'**. Your entry has been removed.'
             : 'You entered the giveaway for **'+giveaway.prize+'**! Current odds: **'+(odds===null?'N/A':odds.toFixed(2)+'%')+'** (may change as others join or leave).');
-        await interaction.message.edit(withFooter({
-            embeds: [giveawayCmd.buildEmbed(cfg, updated)],
-            components: [giveawayCmd.buildRow(updated)],
-        })).catch(error=>console.warn('[giveaway] Could not refresh the public giveaway display:',error.message));
+        await interaction.message.edit(editV2({embeds:[giveawayCmd.buildEmbed(cfg,updated)],components:[giveawayCmd.buildRow(updated)]},interaction.message,cfg)).catch(error=>console.warn('[giveaway] Could not refresh the public giveaway display:',error.message));
         return;
     }
 
@@ -926,10 +930,10 @@ async function handleModal(interaction) {
         try {
             const channel = await interaction.client.channels.fetch(channelId);
             const requestMessage = await channel.messages.fetch(messageId);
-            await requestMessage.edit(withFooter({
+            await requestMessage.edit(editV2({
                 embeds: [payoutCmd.buildEmbed(cfg, updated)],
                 components: buttons.length ? [new ActionRowBuilder().addComponents(buttons)] : [],
-            }));
+            },requestMessage,cfg));
             panelUpdated = true;
         } catch (error) {
             console.error(`[payout] Updated request #${id}, but could not update its message:`, error);
@@ -938,7 +942,7 @@ async function handleModal(interaction) {
         const statusColor = paid ? 0x2ecc71 : 0xe74c3c;
         try {
             const requester = await interaction.client.users.fetch(record.requestedBy);
-            await requester.send(withFooter({
+            await requester.send(asV2({
                 embeds: [new EmbedBuilder()
                     .setColor(statusColor)
                     .setTitle(`Payout Request ${paid ? 'Paid' : 'Denied'}`)
@@ -1055,7 +1059,7 @@ async function handleModal(interaction) {
         if (cfg.applicationResultsChannelId) {
             try {
                 const resultsChannel = await interaction.client.channels.fetch(cfg.applicationResultsChannelId);
-                await resultsChannel.send(withFooter({ embeds: [resultEmbed] }));
+                await resultsChannel.send(asV2({ embeds: [resultEmbed] },cfg));
             } catch (error) {
                 console.error(`[applications] Could not post the decision result for applicant ${applicantId}:`, error);
             }
@@ -1063,7 +1067,7 @@ async function handleModal(interaction) {
 
         try {
             const applicant = await interaction.client.users.fetch(applicantId);
-            await applicant.send(withFooter({
+            await applicant.send(asV2({
                 embeds: [new EmbedBuilder()
                     .setColor(color)
                     .setTitle(`${appName} Application — ${status}`)

@@ -1,3 +1,4 @@
+const {asV2}=require('../utils/componentMessages');
 const { withFooter } = require('../utils/footerBranding');
 const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, userMention, ChannelType, MessageFlags } = require('discord.js');
 const config = require('../utils/config');
@@ -62,7 +63,7 @@ function payoutLink(guildId,channelId,messageId){
 }
 function postPayload(cfg,record){
     const buttons=buildButtons(record);
-    return withFooter({
+    return asV2({
         embeds:[buildEmbed(cfg,record)],
         components:buttons.length?[new ActionRowBuilder().addComponents(buttons)]:[],
         allowedMentions:{parse:[]}

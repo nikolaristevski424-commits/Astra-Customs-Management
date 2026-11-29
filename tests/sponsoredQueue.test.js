@@ -107,3 +107,19 @@ test('instant posting tomorrow resets all regular dates from its actual ping',()
  const after=queue.schedule({items,lastPostedAt:t,lastPing:'here'},t);
  assert.equal(after[0].due,next);assert.equal(after[1].due,next+5*DAY);assert.ok(after[1].due>before[0].due);
 });
+
+test('paid bookings have an optional date and the calculator uses the live queue without mutating it',()=>{
+ const options=paid.data.toJSON().options;
+ for(const name of ['ad','giveaway']){
+  const date=options.find(x=>x.name===name).options.find(x=>x.name==='date');
+  assert.ok(date);assert.notEqual(date.required,true);
+ }
+ const t=Date.UTC(2026,11,1,18),s={counter:2,items:[{id:1,status:'queued',requestedAt:t,pingType:'here'}],lastPostedAt:t,lastPing:'everyone'};
+ const original=JSON.stringify(s),result=queue.estimate(s,'everyone',t);
+ assert.equal(result.length,3);
+ assert.equal(result.find(x=>x.tier==='instant').due,Date.UTC(2026,11,2,6));
+ assert.equal(result.find(x=>x.tier==='priority').position,1);
+ assert.equal(result.find(x=>x.tier==='standard').position,2);
+ assert.equal(JSON.stringify(s),original);
+ assert.match(queue.paidBanner(),/paid-ad-banner\.webp$/);
+});
