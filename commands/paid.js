@@ -9,10 +9,11 @@ function common(sub,kind){
  .addStringOption(o=>o.setName('server').setDescription('Sponsor or server name').setRequired(true).setMaxLength(100))
  .addStringOption(o=>o.setName(kind==='ad'?'ad':'prize').setDescription(kind==='ad'?'Advertisement text':'Giveaway prize').setRequired(true).setMaxLength(kind==='ad'?1500:500))
  .addStringOption(o=>o.setName('invite').setDescription('Discord server invite URL').setRequired(true).setMaxLength(200))
- .addStringOption(o=>o.setName('date').setDescription('Earliest post date: YYYY-MM-DDTHH:mm-06:00 or UTC Z').setRequired(true))
+ .addStringOption(o=>o.setName('date').setDescription('Earliest date: YYYY-MM-DDTHH:mm-06:00 or UTC Z').setRequired(true))
  ;
 }
-function pingOptions(sub){return sub.addStringOption(o=>o.setName('ping').setDescription('Notification type').addChoices(...partner.pingChoices))
+function pingOptions(sub){return sub.addStringOption(o=>o.setName('tier').setDescription('Confirmed purchased service level').addChoices(...queue.TIERS))
+ .addStringOption(o=>o.setName('ping').setDescription('Notification type').addChoices(...partner.pingChoices))
  .addRoleOption(o=>o.setName('ping_role').setDescription('Only when ping is Selected role'));}
 const data=new SlashCommandBuilder().setName('paid').setDescription('Manage the sponsored advertising and giveaway queue')
  .addSubcommand(s=>pingOptions(common(s,'ad')))
@@ -30,7 +31,7 @@ module.exports={data,async execute(i){
  const sub=i.options.getSubcommand(),guildId=i.guildId;
  if(sub==='queue'){
   const list=queue.schedule(queue.state(guildId)),pages=Math.max(1,Math.ceil(list.length/10)),page=Math.min(pages,i.options.getInteger('page')||1);
-  return i.reply({content:'**Combined sponsorship queue · page '+page+'/'+pages+'**\n'+(list.slice((page-1)*10,page*10).map(x=>'#'+x.position+' | ID '+x.id+' | '+x.kind+' | '+x.server.replace(/[@<>]/g,'').slice(0,80)+' | '+x.status+' | <t:'+Math.floor(x.due/1000)+':F>').join('\n')||'Empty'),flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}});
+  return i.reply({content:'**Combined sponsorship queue · page '+page+'/'+pages+'**\n'+(list.slice((page-1)*10,page*10).map(x=>'#'+x.position+' | ID '+x.id+' | '+x.kind+' | '+(x.tier||'standard')+' | '+x.server.replace(/[@<>]/g,'').slice(0,80)+' | '+x.status+' | <t:'+Math.floor(x.due/1000)+':F>').join('\n')||'Empty'),flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}});
  }
  await i.deferReply({flags:MessageFlags.Ephemeral});
  if(sub==='cancel'){
@@ -60,8 +61,9 @@ module.exports={data,async execute(i){
  if(buyer.bot||!invite||requestedAt===null||ping.error)return i.editReply(ping.error||'Provide a human buyer, valid Discord invite and explicit date/time with timezone.');
  const durationMs=sub==='giveaway'?giveaways.parseDuration(i.options.getString('duration',true)):null;
  if(sub==='giveaway'&&(!durationMs||durationMs>30*86400000))return i.editReply('Giveaway duration must be between 1 second and 30 days.');
- const item=queue.add(guildId,{kind:sub,buyerId:buyer.id,server:i.options.getString('server',true),body:i.options.getString(sub==='ad'?'ad':'prize',true),invite,requestedAt,pingType:i.options.getString('ping')||'none',pingRoleId:i.options.getRole('ping_role')?.id||null,durationMs,winnerCount:i.options.getInteger('winners')||1});
+ const tier=i.options.getString('tier')||'standard';
+ const item=queue.add(guildId,{tier,kind:sub,buyerId:buyer.id,server:i.options.getString('server',true),body:i.options.getString(sub==='ad'?'ad':'prize',true),invite,requestedAt,pingType:i.options.getString('ping')||'none',pingRoleId:i.options.getRole('ping_role')?.id||null,durationMs,winnerCount:i.options.getInteger('winners')||1});
  const entry=queue.schedule(queue.state(guildId)).find(x=>x.id===item.id);
  await i.editReply('Sponsorship **#'+item.id+'** added at position **#'+entry.position+'**. Estimated publication <t:'+Math.floor(entry.due/1000)+':F>.');
- await queue.refresh(i.client,guildId);await queue.notifyPositions(i.client,guildId);
+ await queue.tickGuild(i.client,guildId);
 }};
