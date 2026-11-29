@@ -22,8 +22,8 @@ const CATEGORIES = [
     { name: '📋 Panels & status', value: '`/panel order-status|tickets|order|applications|portfolio|affiliations|honeypot`, `/dashboard`, `/status`, `/text edit`' },
     { name: '📈 Activity', value: '`/activity check` — executive role activity check with live reactions' },
     { name: '🏆 Leaderboards', value: '`/leaderboard designers|credits` — top designers and store-credit rankings' },
-    { name: '📘 Team Handbooks', value: '`/handbook designer|support|moderator|hr|manager|partnership|qc|executive` — private role-specific guides; `/handbook directory` — all installed commands (team only).' },
-    { name: '🏢 Staff Workspace', value: '`/staff hub`, `/staff profile`, `/staff tasks list`, `/staff onboard`, `/staff dashboard`, `/training start|quiz|progress|results|averages`, `/handbook acknowledge|edit` — private team tools; executive-only guide and quiz editing; results restricted to HR and management.' },
+    { name: '📘 Team Handbooks', value: '`/handbook` — open the private interactive reference library, choose your team or browse the command directory.' },
+    { name: '🏢 Staff Workspace', value: '`/staff hub`, `/staff profile`, `/staff tasks list`, `/staff onboard`, `/staff dashboard`, `/training start|quiz|progress|results|averages`, `/handbook` (acknowledge and executive editing controls) — private team tools; executive-only guide and quiz editing; results restricted to HR and management.' },
     { name: '🤖 Bot Info', value: '`/help`, `/ping`, `/health` (staff)' },
 ];
 
