@@ -45,3 +45,34 @@ test('only one sponsorship panel choice is registered',()=>{
  assert.ok(commands.includes('sponsorships'));
  assert.ok(!commands.includes('paid-ads')&&!commands.includes('sponsored-giveaways'));
 });
+
+test('upgrades record every displaced booking and preserve old and new positions',()=>{
+ const t=Date.UTC(2026,11,1,18),items=[1,2,3].map(id=>({id,status:'queued',requestedAt:t,pingType:'here',server:'Example '+id,kind:'ad',invite:'https://discord.gg/example'}));
+ const s={items,lastPostedAt:t,lastPing:'here'};
+ queue.captureChanges(s,[],queue.schedule(s,t));
+ const before=queue.schedule(s,t);
+ items[2].tier='priority';
+ queue.captureChanges(s,before,queue.schedule(s,t));
+ assert.deepEqual(queue.schedule(s,t).map(x=>x.id),[3,1,2]);
+ for(const item of items)assert.equal(item.queueNotices.length,2);
+ assert.equal(items[0].queueNotices[1].previous.position,1);
+ assert.equal(items[0].queueNotices[1].current.position,2);
+ assert.equal(items[2].queueNotices[1].previous.position,3);
+ assert.equal(items[2].queueNotices[1].current.position,1);
+ const payload=queue.queueNoticePayload({brandName:'Astra Customs'},items[2],items[2].queueNotices[1]);
+ const embeds=payload.embeds.map(e=>e.toJSON());
+ assert.equal(embeds[1].title,'Sponsorship Queue Updated');
+ assert.equal(embeds[1].fields[0].value,'#3');
+ assert.equal(embeds[1].fields[1].value,'#1');
+ assert.match(embeds[1].description,/350 Robux/);
+ assert.match(embeds.at(-1).image.url,/astra-footer-2026/);
+ const n=items[0].queueNotices.length;
+ queue.captureChanges(s,queue.schedule(s,t),queue.schedule(s,t));
+ assert.equal(items[0].queueNotices.length,n);
+});
+test('upgrade commands allow searchable existing booking IDs',()=>{
+ const priority=require('../commands/priority'),instant=require('../commands/instant');
+ assert.equal(priority.data.toJSON().options[0].autocomplete,true);
+ assert.equal(instant.data.toJSON().options[0].name,'post');
+ assert.equal(instant.data.toJSON().options[0].options[0].autocomplete,true);
+});
