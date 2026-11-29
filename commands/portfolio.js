@@ -6,6 +6,7 @@ const perms = require('../utils/permissions');
 const { parseColor } = require('../utils/embeds');
 const { sendAsPanel } = require('../utils/respond');
 const { bannerUrl } = require('../utils/visualSystem');
+const {asV2,editV2}=require('../utils/componentMessages');
 const { withFooter } = require('../utils/footerBranding');
 
 const PORTFOLIO_CHANNEL_ID='1538911323268841502';
@@ -65,7 +66,7 @@ async function createOrUpdateProfile(interaction,cfg,designer,specialties,explic
         const name=(designer.username.slice(0,85)+' Portfolio').slice(0,100);
         const options={name,autoArchiveDuration:ThreadAutoArchiveDuration.OneWeek,reason:'Astra Customs designer portfolio for '+designer.id};
         if(parent.type===ChannelType.GuildForum){
-            thread=await parent.threads.create({...options,appliedTags:tags,message:ping});
+            thread=await parent.threads.create({...options,appliedTags:tags,message:asV2(ping,cfg)});
             messageId=thread.id;
         }else{
             thread=await parent.threads.create({...options,type:ChannelType.PublicThread});
@@ -84,9 +85,9 @@ async function createOrUpdateProfile(interaction,cfg,designer,specialties,explic
             catch(error){if(Number(error.code)!==10008)throw error;}
         }
         if(existing){
-            await existing.edit({embeds:branded.embeds,allowedMentions:{parse:[]}});
+            await existing.edit(editV2({content:ping.content,embeds:branded.embeds,allowedMentions:{parse:[]}},existing,cfg));
         }else{
-            const sent=await thread.send(ping);
+            const sent=await thread.send(asV2(ping,cfg));
             messageId=sent.id;
         }
     }
