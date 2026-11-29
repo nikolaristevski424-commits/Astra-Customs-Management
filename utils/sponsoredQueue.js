@@ -55,7 +55,7 @@ function localDate(y,m,d,h,min){
 function parseDate(value,now=Date.now()){
  const s=String(value??'').trim();
  if(!s||/^auto(?:matic)?$/i.test(s))return now;
- const iso=s.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(?:Z|[+-]\d{2}:\d{2})$/i);
+ const iso=s.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/i);
  if(iso){
   if(!calendarValid(+iso[1],+iso[2],+iso[3])||+iso[4]>23||+iso[5]>59||+(iso[6]||0)>59)return null;
   const ms=Date.parse(s);return Number.isFinite(ms)?ms:null;
