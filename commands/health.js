@@ -5,6 +5,8 @@ const tickets=require('../utils/tickets');
 const monitor=require('../services/purchaseMonitor');
 const {isOwner}=require('../utils/ownership');
 const credentials=require('../utils/credentialChecks');
+const store=require('../utils/store');
+const {makeCard,COLORS}=require('../utils/visualSystem');
 
 function uptime(ms){
  const seconds=Math.floor(ms/1000);
@@ -44,6 +46,8 @@ module.exports={
      '**Gateway latency:** '+(ping>=0?ping+' ms':'Unknown'),
      '**Uptime:** '+uptime(interaction.client.uptime||0),
      '**Commands loaded:** '+(interaction.client.commands?.size||0),
+     '**Supabase:** '+(!db.enabled?'Not configured — local files only':!db.ready?'Connecting':!db.healthy?'Sync issues — check logs':'Connected'),
+     '**Cloud write backlog:** '+(db.pending||0)+' pending update(s)',
      '**Open tickets:** '+open.filter(t=>t.type!=='order').length+
          ' · **Open orders:** '+open.filter(t=>t.type==='order').length,
      '**Open ticket/order limits:** Unlimited (subject to Discord channel limits)',
@@ -76,8 +80,16 @@ module.exports={
      lines.push('**Want to check keys?** Management can run \u0060/health test_credentials:true\u0060.');
    }
    lines.push('Use \u0060/purchases diagnose\u0060 for detailed purchase monitoring.');
+   if(db.lastError)lines.push('**Last cloud issue:** '+String(db.lastError).slice(0,160));
    const payload={content:lines.join('\n'),allowedMentions:{parse:[]}};
    if(live)return interaction.editReply(payload);
-   return interaction.reply({...payload,flags:MessageFlags.Ephemeral});
+   return interaction.reply(makeCard(cfg,{
+     title:'Astra Operations Health',subtitle:'STAFF DIAGNOSTICS  /  PRIVATE',
+     bannerKey:'dashboard',accentColor:db.enabled&&db.healthy?COLORS.teal:COLORS.amber,
+     intro:lines.slice(1,7).join('\n'),
+     details:[lines.slice(7,15).join('\n'),lines.slice(15).join('\n')],
+     note:'Management can run /health test_credentials:true for live read-only checks. Never share secret keys.',
+     ephemeral:true
+   }));
  }
 };
