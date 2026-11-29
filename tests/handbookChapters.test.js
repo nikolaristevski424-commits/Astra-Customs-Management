@@ -26,7 +26,12 @@ test('all eight guides have nine chapters, fifteen new topics, and readable boun
   const pages=handbook.bookPages(role,available,record);
   assert.equal(new Set(pages.map(p=>p.section)).size,9);
   assert.equal(Object.values(CHAPTERS[role]).flat().length,15);
-  assert.ok(pages.length>=11,role+' should have multiple chapter pages');
+  assert.ok(pages.length>=9,role+' should have all nine chapters');
+  for(const section of new Set(pages.map(p=>p.section))){
+   const chapter=pages.filter(p=>p.section===section);
+   assert.ok(chapter.every(p=>p.text.length<=1100),role+' chapter '+section+' exceeds the reading-page limit');
+   if(chapter.map(p=>p.text).join('').length>1100)assert.ok(chapter.length>1);
+  }
   for(const page of pages){
    const payload=handbook.guideCard(config.defaultConfig(),role,available,record,page.section,null,page.index);
    const text=flattened(payload).filter(c=>c.type===10).map(c=>c.content).join('');
