@@ -1,3 +1,49 @@
+## Astra Academy & Staff Operations
+
+Astra Academy adds an eight-team training and staff management workspace. All records
+use the existing Supabase-backed JSON store (new snapshot name: staffOperations).
+No new tables, dependencies or environment variables are required.
+
+| Command | Purpose |
+| --- | --- |
+| /staff hub | Private personal dashboard: assigned orders, tickets, training, tasks and shifts |
+| /training start | Start a role-specific onboarding checklist |
+| /training quiz | Resume or take a five-question button-based baseline assessment; 80% passes |
+| /training progress | Check current handbook acknowledgement and quiz progress |
+| /handbook acknowledge | Record acknowledgement of the exact current handbook version |
+| /handbook edit | Management: revise or reset handbook sections; senior guides are executive-only |
+| /shift start, /shift end | Record elapsed shift time; no overlapping shifts or starts while on LOA |
+| /shift status, /shift active, /shift close | Private history, authorized active-shift list and audited management closure |
+| /staff profile | Personal operational records; HR and management can inspect other staff |
+| /staff onboard | Enroll an existing role-holder and optionally send onboarding instructions privately |
+| /staff roster | HR/management: recorded training roster by team |
+| /staff tasks assign, list, view, complete, review, cancel, queue | Assignment, private queues, submissions, review, return and cancellation |
+| /staff dashboard, /staff audit | Authorized team operations summary and recent audit trail |
+
+When an application is accepted, the existing configured team-role assignment
+must succeed before the Academy enrollment is created. No new permissions are
+granted by onboarding, passing assessments, acknowledging handbooks or
+recording shifts. Managers may assign ordinary-team onboarding and edit ordinary
+handbooks; executive authority is required for senior teams. Training uses
+fixed baseline safety/operations questions rather than AI-generated assessment
+of manager-edited handbook text. Editing a handbook increments its version;
+current completion requires a new acknowledgement and passing assessment.
+Staff with more than one team can train separately for each team.
+
+Task submissions require an assignee; management must review submitted work
+and cannot self-approve a task. The audit retains the most recent 2,000
+operations and training retains the last 50 completed attempts per team/member.
+Shift records measure elapsed time, not actual productivity. The dashboard
+does not rank employees or automatically impose sanctions, pay or promotions.
+All personal and management records are private to the relevant staff access.
+Existing shop data and permission gates remain unchanged.
+
+Deploy by restarting Wispbyte after the tested changes reach main. Check the
+new commands, use a test staff member and test training/task workflows in Discord.
+GitHub automated testing is not a substitute for live role configuration checks.
+
+---
+
 ## Astra Customs — Unlimited commissions and internal team handbooks
 
 **Open orders and tickets:** Customers may open multiple concurrent
