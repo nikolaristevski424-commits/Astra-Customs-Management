@@ -18,8 +18,8 @@ test('portfolio creates one thread, pings only the designer, updates in place an
  const parent={id:parentId,guildId,type:ChannelType.GuildText,threads:{async create(opts){
   created++;assert.equal(opts.name,'Example Portfolio');assert.equal(opts.type,ChannelType.PublicThread);
   thread={id:String(created),parentId,guildId,isThread:()=>true,archived:false,locked:false,
-   async send(payload){sends++;assert.deepEqual(payload.allowedMentions,{parse:[],users:[user.id]});assert.match(payload.content,/previous work/);assert.equal(payload.embeds[0].toJSON().fields[1].value,record.specialties);return{id:'message'+created};},
-   messages:{async fetch(){return{async edit(payload){edits++;assert.equal(payload.embeds[0].toJSON().fields[1].value,'Logos');assert.deepEqual(payload.allowedMentions,{parse:[]});}};}}};
+   async send(payload){sends++;assert.deepEqual(payload.allowedMentions,{parse:[],users:[user.id]});assert.match(payload.content,/previous work/);assert.match(payload.embeds[0].toJSON().image.url,/portfolio-banner\.png$/);assert.match(payload.embeds.at(-1).toJSON().image.url,/astra-footer-2026\.webp$/);assert.equal(payload.embeds[1].toJSON().fields[1].value,record.specialties);return{id:'message'+created};},
+   messages:{async fetch(){return{async edit(payload){edits++;assert.match(payload.embeds[0].toJSON().image.url,/portfolio-banner\.png$/);assert.match(payload.embeds.at(-1).toJSON().image.url,/astra-footer-2026\.webp$/);assert.equal(payload.embeds[1].toJSON().fields[1].value,'Logos');assert.deepEqual(payload.allowedMentions,{parse:[]});}};}}};
   return thread;
  }}};
  const interaction={guildId,client:{channels:{async fetch(id){if(id===parentId)return parent;if(deleted){deleted=false;throw Object.assign(Error('Unknown Channel'),{code:10003});}return thread;}}}};
