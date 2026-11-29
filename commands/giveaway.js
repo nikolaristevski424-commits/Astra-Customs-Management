@@ -1,6 +1,9 @@
 const { withFooter } = require('../utils/footerBranding');
 const { SlashCommandBuilder, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, userMention, ChannelType, MessageFlags } = require('discord.js');
 const config = require('../utils/config');
+const sponsoredQueue=require('../utils/sponsoredQueue');
+const {isOwner}=require('../utils/ownership');
+const partner=require('../utils/partnerPosts');
 const perms = require('../utils/permissions');
 const giveaways = require('../utils/giveaways');
 const { baseEmbed } = require('../utils/embeds');
@@ -110,6 +113,9 @@ module.exports = {
                 .addIntegerOption((o) => o.setName('winners').setDescription('Number of winners').setMinValue(1))
                 .addStringOption((o) => o.setName('sponsor').setDescription('Sponsor name, for a sponsored giveaway'))
                 .addStringOption((o) => o.setName('sponsor_invite').setDescription("Join link for the sponsor's server"))
+                .addUserOption(o=>o.setName('buyer').setDescription('Required for sponsored giveaways: purchasing customer'))
+                .addStringOption(o=>o.setName('date').setDescription('Sponsored earliest posting date with timezone'))
+                .addStringOption(o=>o.setName('tier').setDescription('Purchased sponsorship service level').addChoices(...sponsoredQueue.TIERS))
                 .addStringOption((o) => o.setName('ping').setDescription('Who to notify (default: no ping)').addChoices(...PING_CHOICES))
                 .addRoleOption((o) => o.setName('ping_role').setDescription('Role to ping — only used when ping is set to "A specific role"'))
                 .addChannelOption(o=>o.setName('channel').setDescription('Optional destination channel; defaults to the configured giveaway channel')
@@ -158,6 +164,26 @@ module.exports = {
                 return interaction.reply({ content: 'Please provide a valid Discord invite link for `sponsor_invite` (e.g. https://discord.gg/...).', ephemeral: true });
             }
 
+            if(sponsor){
+                if(!isOwner(interaction))return interaction.reply({content:'Only ownership may schedule sponsored giveaways.',flags:MessageFlags.Ephemeral});
+                const buyer=interaction.options.getUser('buyer'),date=interaction.options.getString('date');
+                const requestedAt=date?sponsoredQueue.parseDate(date):Date.now();
+                const invite=partner.normalizeInvite(sponsorInvite);
+                const tier=interaction.options.getString('tier')||'standard';
+                if(!buyer||buyer.bot||requestedAt===null||!invite||durationMs>30*86400000||winnerCount>10)
+                    return interaction.reply({content:'Sponsored giveaways require a human buyer, valid invite, duration up to 30 days, at most 10 winners and a valid date if supplied.',flags:MessageFlags.Ephemeral});
+                const ping=partner.pingOptions(interaction);
+                if(ping.error)return interaction.reply({content:ping.error,flags:MessageFlags.Ephemeral});
+                const target=interaction.options.getChannel('channel');
+                await interaction.deferReply({flags:MessageFlags.Ephemeral});
+                const item=sponsoredQueue.add(guildId,{kind:'giveaway',tier,buyerId:buyer.id,server:sponsor.slice(0,100),body:prize.slice(0,500),invite,requestedAt,pingType,pingRoleId:pingRole?.id||null,durationMs,winnerCount,channelIdOverride:target?.id||null});
+                const entry=sponsoredQueue.schedule(sponsoredQueue.state(guildId)).find(x=>x.id===item.id);
+                await interaction.editReply('Sponsored giveaway #'+item.id+' queued at position #'+entry.position+' · estimated <t:'+Math.floor(entry.due/1000)+':F>.');
+                await sponsoredQueue.tickGuild(interaction.client,guildId);
+                return;
+            }
+            if(interaction.options.getUser('buyer')||interaction.options.getString('date')||interaction.options.getString('tier'))
+                return interaction.reply({content:'Buyer, date and tier are only for sponsored giveaways.',flags:MessageFlags.Ephemeral});
             const target=interaction.options.getChannel('channel');
             const targetChannelId=target?.id||cfg.giveawayChannelId||interaction.channelId;
             const channel=target||await interaction.client.channels.fetch(targetChannelId).catch(()=>null);
