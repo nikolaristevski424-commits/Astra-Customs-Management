@@ -33,7 +33,7 @@ function schedule(s,now=Date.now()){
   const regularTime=regular.length?Math.max(base,Math.min(...regular.map(x=>x.requestedAt))):Infinity;
   const eligible=regular.filter(x=>x.requestedAt<=regularTime).sort((a,b)=>(b.tier==='priority')-(a.tier==='priority')||a.requestedAt-b.requestedAt||a.id-b.id);
   const instants=remaining.filter(x=>x.tier==='instant').map(x=>{
-   let due=Math.max(now,x.requestedAt);
+   let due=Math.max(now,x.requestedAt,last);
    if(last&&localDay(due)===localDay(last))due=nextDay(last);
    return {x,due};
   }).sort((a,b)=>a.due-b.due||a.x.id-b.x.id);
@@ -58,7 +58,7 @@ function panelPayload(cfg,guildId,type){
  const title='Paid Ads & Sponsored Giveaways';
  const lines=entries.slice(0,10).map(x=>'**#'+x.position+' · '+clean(x.server)+'** · '+(x.kind==='ad'?'Ad':'Giveaway')+' · '+(x.tier||'standard')+' — '+(x.status==='queued'?'<t:'+Math.floor(x.due/1000)+':F>':'Awaiting ownership review')+' · '+(x.pingType==='everyone'?'Everyone':x.pingType==='here'?'Here':x.pingType));
  const embed=new EmbedBuilder().setTitle(title).setColor(0x6178dc)
-  .setDescription('**'+entries.length+' pending · '+all.length+' across both queues**\n\n'+(lines.join('\n')||'No scheduled sponsorships.')+
+  .setDescription('**'+entries.length+' pending in the shared queue**\n\n'+(lines.join('\n')||'No scheduled sponsorships.')+
     (entries.length>10?'\n… and '+(entries.length-10)+' more.':'')+
     '\n\n**Posting schedule**\n5 days after @everyone; 3 days after @here or other pings. Priority takes the next regular slot. Instant (499 Robux) bypasses the regular cooldown, but never posts twice on the same Chicago calendar day. Dates are estimates.'+(blocked?'\nQueue paused for delivery verification.':''))
   .setImage(paidBanner()).setFooter({text:'Astra Customs | Sponsorships'});
@@ -114,7 +114,7 @@ async function tickGuild(client,guildId){
   if(channel?.guildId===guildId&&channel.send){
    const permissions=channel.permissionsFor?.(client.user.id);
    const canPost=!permissions||(permissions.has('SendMessages')&&permissions.has('EmbedLinks')&&(!['everyone','here'].includes(x.pingType)||permissions.has('MentionEveryone')));
-   if(canPost&&state(guildId).items.find(y=>y.id===x.id)?.status==='queued'&&!state(guildId).items.some(y=>['review','posting'].includes(y.status))){
+   if(canPost&&schedule(state(guildId))[0]?.id===x.id&&state(guildId).items.find(y=>y.id===x.id)?.status==='queued'&&!state(guildId).items.some(y=>['review','posting'].includes(y.status))){
     change(guildId,x.id,{status:'posting',attemptAt:Date.now()});
     let giveaway=null;
     try{
