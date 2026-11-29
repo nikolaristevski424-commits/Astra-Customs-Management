@@ -156,13 +156,13 @@ function paths(client){
 function lines(items,available){
   const exists=new Set(available.map(c=>c.name));
   return items.filter(name=>exists.has(name.slice(1).split(' ')[0]))
-      .map(name=>'• \u0060'+name+'\u0060').join('\\n');
+      .map(name=>'• \u0060'+name+'\u0060').join('\n');
 }
 function shortItems(items,maxLength=2800){
   const chunks=[];let current='';
   for(const item of items){
     if(current && current.length+item.length+1>maxLength){chunks.push(current);current='';}
-    current+=(current?'\\n':'')+item;
+    current+=(current?'\n':'')+item;
   }
   if(current)chunks.push(current);
   return chunks;
@@ -183,15 +183,15 @@ function directoryCard(cfg,available){
 function guideCard(cfg,key,available){
   const guide=GUIDE[key];
   if(!guide)throw Error('Unknown handbook');
-  const format=steps=>steps.map((step,i)=>String(i+1).padStart(2,'0')+'. '+step).join('\\n');
+  const format=steps=>steps.map((step,i)=>String(i+1).padStart(2,'0')+'. '+step).join('\n');
   return makeCard(cfg,{title:guide.label,subtitle:'ASTRA CUSTOMS  /  INTERNAL PLAYBOOK',
     bannerKey:guide.bannerKey,accentColor:guide.accent,ephemeral:true,intro:guide.intro,
     details:[
-      '**01  /  FIRST SHIFT**\\n'+format(guide.first),
-      '**02  /  DAY-TO-DAY OPERATIONS**\\n'+format(guide.daily),
-      '**03  /  COMMANDS FOR YOUR WORKFLOW**\\n'+lines(guide.commands,available)
+      '**01  /  FIRST SHIFT**\n'+format(guide.first),
+      '**02  /  DAY-TO-DAY OPERATIONS**\n'+format(guide.daily),
+      '**03  /  COMMANDS FOR YOUR WORKFLOW**\n'+lines(guide.commands,available)
     ],
-    note:guide.note+'\\n\\n**Full command catalog:** /handbook directory  ·  **Terms:** https://astra-customs-terms.vercel.app/'});
+    note:guide.note+'\n\n**Full command catalog:** /handbook directory  ·  **Terms:** https://astra-customs-terms.vercel.app/'});
 }
 module.exports={GUIDE,memberStatus,guideCard,directoryCard,paths,
   data:new SlashCommandBuilder().setName('handbook')
