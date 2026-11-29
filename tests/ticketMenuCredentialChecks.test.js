@@ -13,12 +13,12 @@ const baseConfig={brandName:'Astra Customs',accentColor:'#3b82f6'};
 function dropdowns(payload){
   return JSON.stringify(payload).match(/astra_ticket_type/g)||[];
 }
-test('all three ticket categories appear in one emoji-labelled dropdown, not separate buttons',()=>{
+test('all four ticket categories appear in one emoji-labelled dropdown, not separate buttons',()=>{
   const row=panel.ticketSelectRow().toJSON();
   assert.equal(row.components.length,1);
   const select=row.components[0];
   assert.equal(select.custom_id,'astra_ticket_type');
-  assert.deepEqual(select.options.map(x=>x.value),['support','management','report']);
+  assert.deepEqual(select.options.map(x=>x.value),['support','management','report','marketplace']);
   for(const option of select.options)assert.equal(option.emoji.id,EMOJI_ID);
   assert.equal(select.max_values,1);
   const payload=panel.BUILDERS.tickets(baseConfig);
@@ -63,7 +63,8 @@ test('all ticket menu selections open the correct modal and preserve privacy',as
   for(const [selection,expectedModal] of [
     ['support','ticket_open_modal'],
     ['management','special_ticket_management'],
-    ['report','special_ticket_report']
+    ['report','special_ticket_report'],
+    ['marketplace','special_ticket_marketplace']
   ]){
     let shown=null;
     const interaction={
