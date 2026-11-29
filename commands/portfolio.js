@@ -10,6 +10,21 @@ const { withFooter } = require('../utils/footerBranding');
 
 const PORTFOLIO_CHANNEL_ID='1538911323268841502';
 const inProgress=new Set();
+const TAG_ALIASES={
+ 'Livery Designer':/liver(?:y|ies)/i,'Bot Developer':/\bbots?\b|bot develop/i,
+ 'Graphics Designer':/graphic/i,'ELS Designer':/\bels\b/i,'Uniform Designer':/uniform/i,
+ 'Discord Designer':/discord/i,'Banners':/banner/i,'Logos':/logo/i
+};
+function forumTags(parent,specialties,explicit=''){
+ const available=parent.availableTags||[];
+ const requested=explicit?explicit.split(',').map(x=>x.trim().toLowerCase()).filter(Boolean):[];
+ const selected=available.filter(t=>requested.length?requested.includes(t.name.toLowerCase()):
+   (TAG_ALIASES[t.name]?.test(specialties)||specialties.toLowerCase().split(',').map(x=>x.trim()).includes(t.name.toLowerCase())));
+ if(requested.length&&selected.length!==new Set(requested).size)throw Error('Unknown forum tag. Choose from: '+available.map(t=>t.name).join(', '));
+ if(selected.length>5)throw Error('Choose at most five portfolio tags.');
+ if(!selected.length)throw Error('Choose at least one matching specialty or use tags. Available: '+available.map(t=>t.name).join(', '));
+ return selected.map(t=>t.id);
+}
 
 function profileEmbed(cfg,designer,specialties,pieces=[]){
     const embed=new EmbedBuilder()
@@ -25,12 +40,13 @@ function profileEmbed(cfg,designer,specialties,pieces=[]){
     }
     return embed;
 }
-async function createOrUpdateProfile(interaction,cfg,designer,specialties){
+async function createOrUpdateProfile(interaction,cfg,designer,specialties,explicitTags=''){
     const guildId=interaction.guildId;
     const parent=await interaction.client.channels.fetch(PORTFOLIO_CHANNEL_ID);
     if(!parent||parent.guildId!==guildId||!parent.threads||
         ![ChannelType.GuildText,ChannelType.GuildForum].includes(parent.type))
         throw Error('The configured portfolio channel must be a text or forum channel in this server.');
+    const tags=parent.type===ChannelType.GuildForum?forumTags(parent,specialties,explicitTags):null;
     const prior=designerProfiles.get(guildId,designer.id)||{};
     const embed=profileEmbed(cfg,designer,specialties,portfolio.listByDesigner(guildId,designer.id).slice(-10).reverse());
     const branded=withFooter({embeds:[new EmbedBuilder().setImage(bannerUrl('portfolio')),embed]},cfg);
@@ -49,7 +65,7 @@ async function createOrUpdateProfile(interaction,cfg,designer,specialties){
         const name=(designer.username.slice(0,85)+' Portfolio').slice(0,100);
         const options={name,autoArchiveDuration:ThreadAutoArchiveDuration.OneWeek,reason:'Astra Customs designer portfolio for '+designer.id};
         if(parent.type===ChannelType.GuildForum){
-            thread=await parent.threads.create({...options,message:ping});
+            thread=await parent.threads.create({...options,appliedTags:tags,message:ping});
             messageId=thread.id;
         }else{
             thread=await parent.threads.create({...options,type:ChannelType.PublicThread});
@@ -60,6 +76,7 @@ async function createOrUpdateProfile(interaction,cfg,designer,specialties){
     }
     if(thread.locked)throw Error('The portfolio thread is locked. Ask management to unlock it.');
     if(thread.archived)await thread.setArchived(false,'Portfolio profile update');
+    if(!created&&tags)await thread.setAppliedTags(tags,'Portfolio specialties updated');
     if(!created||!messageId){
         let existing=null;
         if(messageId){
@@ -78,7 +95,7 @@ async function createOrUpdateProfile(interaction,cfg,designer,specialties){
 }
 
 module.exports = {
-    PORTFOLIO_CHANNEL_ID, profileEmbed, createOrUpdateProfile,
+    PORTFOLIO_CHANNEL_ID, profileEmbed, createOrUpdateProfile, forumTags,
     data: new SlashCommandBuilder()
         .setName('portfolio')
         .setDescription('Showcase past work.')
@@ -101,6 +118,7 @@ module.exports = {
                 .setDescription('Create or update a designer portfolio thread')
                 .addUserOption((o) => o.setName('designer').setDescription('Designer to showcase').setRequired(true))
                 .addStringOption((o) => o.setName('specialties').setDescription('Comma-separated specialties, e.g. "Liveries, Uniforms"').setRequired(true).setMaxLength(1000))
+                .addStringOption(o=>o.setName('tags').setDescription('Optional exact forum tag names, comma-separated').setMaxLength(200))
         ),
 
     async execute(interaction) {
@@ -170,7 +188,7 @@ module.exports = {
             inProgress.add(key);
             try{
                 await interaction.deferReply({flags:MessageFlags.Ephemeral});
-                const {thread,created}=await createOrUpdateProfile(interaction,cfg,designer,specialties);
+                const {thread,created}=await createOrUpdateProfile(interaction,cfg,designer,specialties,interaction.options.getString('tags')||'');
                 return interaction.editReply((created?'Portfolio created: ':'Portfolio updated: ')+'<#'+thread.id+'>');
             }catch(error){
                 console.error('[portfolio] Profile thread creation/update failed:',error.message);

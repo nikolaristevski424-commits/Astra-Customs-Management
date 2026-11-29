@@ -16,6 +16,7 @@ const catalog=require('../utils/catalog');
 const availability=require('../utils/serviceAvailability');
 const affiliations = require('./affiliate');
 const portfolio = require('../utils/portfolio');
+const sponsoredQueue=require('../utils/sponsoredQueue');
 const { parseColor, addPanelBanner } = require('../utils/embeds');
 const { sendAsPanel } = require('../utils/respond');
 const {withFooter} = require('../utils/footerBranding');
@@ -342,6 +343,7 @@ const BUILDERS = {
     portfolio: (cfg, guildId) => portfolioPanel(cfg, guildId),
     affiliations: (cfg, guildId) => affiliationsPanel(cfg, guildId),
     honeypot: (cfg) => honeypotPanel(cfg),
+    'sponsorships':(cfg,guildId)=>sponsoredQueue.panelPayload(cfg,guildId,'shared'),
 };
 
 module.exports = {
@@ -419,7 +421,7 @@ module.exports = {
                 {name:'Order status',value:'order-status'},{name:'Support tickets',value:'tickets'},
                 {name:'Commission store',value:'order'},{name:'Team applications',value:'applications'},
                 {name:'Featured work',value:'portfolio'},{name:'Affiliations',value:'affiliations'},
-                {name:'Protected channel',value:'honeypot'}))))
+                {name:'Protected channel',value:'honeypot'}, {name:'Paid ads & sponsored giveaways',value:'sponsorships'}))))
         .addSubcommand((sub) => addPanelChannel(sub.setName('order-status').setDescription('Send the service status panel.')))
         .addSubcommand((sub) => addPanelChannel(sub.setName('tickets').setDescription('Send the support panel.')))
         .addSubcommand((sub) => addPanelChannel(sub.setName('order').setDescription('Send the order panel.')))
@@ -427,6 +429,7 @@ module.exports = {
         .addSubcommand((sub) => addPanelChannel(sub.setName('portfolio').setDescription('Send the portfolio panel.')))
         .addSubcommand((sub) => addPanelChannel(sub.setName('affiliations').setDescription('Send the affiliations panel.')))
         .addSubcommand((sub) => addPanelChannel(sub.setName('honeypot').setDescription('Send the protected-channel panel.')))
+        .addSubcommand(sub=>addPanelChannel(sub.setName('sponsorships').setDescription('Publish the shared paid ad and giveaway queue.')).addChannelOption(o=>o.setName('giveaway_channel').setDescription('Separate channel for actual sponsored giveaway posts').addChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement)))
         .addSubcommand(sub=>sub.setName('refresh').setDescription('Repair and refresh published order/status panels.'))
         .addSubcommand(sub=>sub.setName('track-status').setDescription('Register an existing bot-authored status panel by message ID.')
             .addStringOption(o=>o.setName('message_id').setDescription('Existing Discord message ID').setRequired(true))
@@ -478,7 +481,13 @@ module.exports = {
         if (!builder) return interaction.reply({ content: 'Unknown panel type.', ephemeral: true });
 
         const payload = builder(cfg, guildId);
-        const sent = await sendAsPanel(interaction, { flags: MessageFlags.IsComponentsV2, ...payload }, targetChannel);
+        const queueKind=type==='sponsorships'?'shared':null;
+        const giveawayChannel=queueKind&&sub==='sponsorships'?interaction.options.getChannel('giveaway_channel'):null;
+        if(giveawayChannel&&giveawayChannel.guildId!==guildId)return interaction.reply({content:'Choose a giveaway channel in this server.',flags:MessageFlags.Ephemeral});
+        if(queueKind&&!isOwner(interaction))return interaction.reply({content:'Only ownership can publish sponsorship queue panels.',flags:MessageFlags.Ephemeral});
+        if(queueKind&&targetChannel?.guildId!==guildId)return interaction.reply({content:'Choose a channel in this server.',flags:MessageFlags.Ephemeral});
+        const sent = await sendAsPanel(interaction, queueKind?payload:{ flags: MessageFlags.IsComponentsV2, ...payload }, targetChannel);
+        if(queueKind&&sent)sponsoredQueue.recordPanel(guildId,queueKind,sent.channelId,sent.id,giveawayChannel?.id);
 
         if(type==='order' && sent) config.setNested(guildId,'orderPanel',{channelId:sent.channelId,messageId:sent.id});
         if(type==='order-status' && sent) config.setNested(guildId,'orderStatusPanel',{channelId:sent.channelId,messageId:sent.id});

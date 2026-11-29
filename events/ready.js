@@ -6,6 +6,7 @@ const giveawayScheduler = require('../services/giveawayScheduler');
 const activityCheckExpiry = require('../services/activityCheckExpiry');
 const ticketCloseRequests = require('../services/ticketCloseRequests');
 const staffDiscipline = require('../services/staffDiscipline');
+const sponsoredQueue=require('../utils/sponsoredQueue');
 const partnerships=require('../services/partnershipLifecycle');
 
 module.exports = {
@@ -19,6 +20,7 @@ module.exports = {
         purchaseMonitor.start(client);
         loaExpiry.start(client);
         giveawayScheduler.start(client);
+        sponsoredQueue.start(client);
         activityCheckExpiry.start(client);
         ticketCloseRequests.start(client);
         staffDiscipline.start(client);

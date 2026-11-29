@@ -1,0 +1,78 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const queue=require('../utils/sponsoredQueue');
+const portfolio=require('../commands/portfolio');
+const paid=require('../commands/paid');
+const DAY=86400000;
+test('shared schedule honors the preceding ping and requested date',()=>{
+ const t=Date.UTC(2026,11,1);
+ const items=[{id:1,kind:'ad',status:'queued',requestedAt:t,pingType:'everyone'},{id:2,kind:'giveaway',status:'queued',requestedAt:t,pingType:'here'},{id:3,kind:'ad',status:'queued',requestedAt:t,pingType:'everyone'}];
+ assert.deepEqual(queue.schedule({items,lastPostedAt:0},t).map(x=>x.due),[t,t+5*DAY,t+8*DAY]);
+ assert.equal(queue.schedule({items,lastPostedAt:t,lastPing:'everyone'},t)[0].due,t+5*DAY);
+ assert.equal(queue.parseDate('2026-12-01T12:00-06:00'),t+18*3600000);
+ assert.equal(queue.parseDate('2026-12-01'),null);
+});
+test('forum tags are mapped to actual tag IDs and unknown specialties require a choice',()=>{
+ const parent={availableTags:[{name:'Livery Designer',id:'1'},{name:'Uniform Designer',id:'2'},{name:'Logos',id:'3'}]};
+ assert.deepEqual(portfolio.forumTags(parent,'Liveries, Uniforms'),['1','2']);
+ assert.deepEqual(portfolio.forumTags(parent,'Testing','Logos'),['3']);
+ assert.throws(()=>portfolio.forumTags(parent,'Testing'),/Choose at least one/);
+});
+test('paid command has scheduling and ownership review operations',()=>{
+ assert.deepEqual(paid.data.toJSON().options.map(x=>x.name),['ad','giveaway','queue','cancel','resolve']);
+});
+
+test('priority takes the next regular slot without skipping cooldown',()=>{
+ const t=Date.UTC(2026,11,1,18);
+ const items=[{id:1,status:'queued',requestedAt:t,pingType:'here'},{id:2,status:'queued',requestedAt:t+1000,pingType:'everyone',tier:'priority'}];
+ const result=queue.schedule({items,lastPostedAt:t,lastPing:'everyone'},t);
+ assert.deepEqual(result.map(x=>x.id),[2,1]);
+ assert.deepEqual(result.map(x=>x.due),[t+5*DAY,t+10*DAY]);
+});
+test('instant bypasses cooldown but never posts twice on a Chicago calendar day',()=>{
+ const t=Date.UTC(2026,11,1,18);
+ const items=[{id:1,status:'queued',requestedAt:t,pingType:'here'},{id:2,status:'queued',requestedAt:t,pingType:'everyone',tier:'instant'},{id:3,status:'queued',requestedAt:t,pingType:'here',tier:'instant'}];
+ const result=queue.schedule({items,lastPostedAt:t,lastPing:'everyone'},t);
+ assert.deepEqual(result.map(x=>x.id),[2,3,1]);
+ assert.equal(result[0].due,Date.UTC(2026,11,2,6));
+ assert.equal(result[1].due,Date.UTC(2026,11,3,6));
+ assert.equal(result[2].due,result[1].due+3*DAY);
+ assert.equal(queue.schedule({items:[items[1]],lastPostedAt:t-DAY,lastPing:'everyone'},t)[0].due,t);
+});
+test('only one sponsorship panel choice is registered',()=>{
+ const panel=require('../commands/panel');
+ const commands=panel.data.toJSON().options.map(x=>x.name);
+ assert.ok(commands.includes('sponsorships'));
+ assert.ok(!commands.includes('paid-ads')&&!commands.includes('sponsored-giveaways'));
+});
+
+test('upgrades record every displaced booking and preserve old and new positions',()=>{
+ const t=Date.UTC(2026,11,1,18),items=[1,2,3].map(id=>({id,status:'queued',requestedAt:t,pingType:'here',server:'Example '+id,kind:'ad',invite:'https://discord.gg/example'}));
+ const s={items,lastPostedAt:t,lastPing:'here'};
+ queue.captureChanges(s,[],queue.schedule(s,t));
+ const before=queue.schedule(s,t);
+ items[2].tier='priority';
+ queue.captureChanges(s,before,queue.schedule(s,t));
+ assert.deepEqual(queue.schedule(s,t).map(x=>x.id),[3,1,2]);
+ for(const item of items)assert.equal(item.queueNotices.length,2);
+ assert.equal(items[0].queueNotices[1].previous.position,1);
+ assert.equal(items[0].queueNotices[1].current.position,2);
+ assert.equal(items[2].queueNotices[1].previous.position,3);
+ assert.equal(items[2].queueNotices[1].current.position,1);
+ const payload=queue.queueNoticePayload({brandName:'Astra Customs'},items[2],items[2].queueNotices[1]);
+ const embeds=payload.embeds.map(e=>e.toJSON());
+ assert.equal(embeds[1].title,'Sponsorship Queue Updated');
+ assert.equal(embeds[1].fields[0].value,'#3');
+ assert.equal(embeds[1].fields[1].value,'#1');
+ assert.match(embeds[1].description,/350 Robux/);
+ assert.match(embeds.at(-1).image.url,/astra-footer-2026/);
+ const n=items[0].queueNotices.length;
+ queue.captureChanges(s,queue.schedule(s,t),queue.schedule(s,t));
+ assert.equal(items[0].queueNotices.length,n);
+});
+test('upgrade commands allow searchable existing booking IDs',()=>{
+ const priority=require('../commands/priority'),instant=require('../commands/instant');
+ assert.equal(priority.data.toJSON().options[0].autocomplete,true);
+ assert.equal(instant.data.toJSON().options[0].name,'post');
+ assert.equal(instant.data.toJSON().options[0].options[0].autocomplete,true);
+});
