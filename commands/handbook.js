@@ -56,7 +56,7 @@ const GUIDE=Object.freeze({
     commands:['/ticket list','/ticket info','/ticket claim','/ticket unclaim',
       '/ticket add','/ticket remove','/ticket rename','/ticket priority',
       '/ticket lock','/ticket unlock','/ticket transcript','/close',
-      '/close-request','/order view','/order history','/payment verify',
+      '/close-request','/order view','/order history','/payment verify ownership',
       '/review queue','/health','/loa request','/help'],
     note:'**Escalate** suspected fraud, privacy incidents, reports against staff or refund disputes to management. Never post confidential transcripts in public channels.'
   },
@@ -100,7 +100,7 @@ const GUIDE=Object.freeze({
       'Handle escalated support cases and review application availability.'],
     commands:['/dashboard','/health','/ticket list','/ticket stats','/ticket assign',
       '/ticket add','/close','/order list','/order view','/order status',
-      '/order history','/payment create','/payment pool','/payment release',
+      '/order history','/payment create','/payment status','/payment release',
       '/status','/panel refresh','/review queue','/review diagnose',
       '/application status','/addstaff','/pricelist set','/loa list','/help'],
     note:'**Trust**  Never mark a payment paid without confirmation; financial approvals have additional executive/ownership checks. Preserve customer and transcript privacy.'
@@ -153,9 +153,23 @@ function paths(client){
   const values=commands && typeof commands.values==='function'?[...commands.values()]:[];
   return values.filter(c=>c?.data?.toJSON).map(c=>c.data.toJSON()).sort((a,b)=>a.name.localeCompare(b.name));
 }
+function availablePaths(available){
+  const result=new Set();
+  for(const cmd of available){
+    const opts=Array.isArray(cmd.options)?cmd.options:[];
+    const subs=opts.filter(o=>o.type===1||o.type===2);
+    if(!subs.length)result.add('/'+cmd.name);
+    for(const sub of subs){
+      if(sub.type===1)result.add('/'+cmd.name+' '+sub.name);
+      else if(sub.type===2)for(const leaf of sub.options||[])
+        if(leaf.type===1)result.add('/'+cmd.name+' '+sub.name+' '+leaf.name);
+    }
+  }
+  return result;
+}
 function lines(items,available){
-  const exists=new Set(available.map(c=>c.name));
-  return items.filter(name=>exists.has(name.slice(1).split(' ')[0]))
+  const exists=availablePaths(available);
+  return items.filter(name=>exists.has(name))
       .map(name=>'• \u0060'+name+'\u0060').join('\n');
 }
 function shortItems(items,maxLength=2800){
@@ -170,7 +184,9 @@ function shortItems(items,maxLength=2800){
 function directoryCard(cfg,available){
   const description=available.map(cmd=>{
     const children=Array.isArray(cmd.options)?cmd.options.filter(o=>o.type===1||o.type===2):[];
-    const names=children.length?children.map(o=>o.name).join(', '):'';
+    const names=children.length?children.flatMap(o=>o.type===2
+      ?(o.options||[]).filter(c=>c.type===1).map(c=>o.name+' '+c.name)
+      :[o.name]).join(', '):'';
     return '\u0060/'+cmd.name+'\u0060'+(names?'  ('+names+')':'')+' — '+String(cmd.description||'Bot command').slice(0,88);
   });
   return makeCard(cfg,{title:'Staff Command Directory',
@@ -193,7 +209,7 @@ function guideCard(cfg,key,available){
     ],
     note:guide.note+'\n\n**Full command catalog:** /handbook directory  ·  **Terms:** https://astra-customs-terms.vercel.app/'});
 }
-module.exports={GUIDE,memberStatus,guideCard,directoryCard,paths,
+module.exports={GUIDE,memberStatus,guideCard,directoryCard,paths,availablePaths,
   data:new SlashCommandBuilder().setName('handbook')
     .setDescription('Private role-specific onboarding and operational command guides.')
     .addSubcommand(s=>s.setName('designer').setDescription('Design Team: orders, QC, earnings and payouts'))
