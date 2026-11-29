@@ -287,7 +287,7 @@ function home(i,cfg,roles){
 // Preserve every character in a chapter. Prefer paragraph boundaries, then
 // newlines/words; hard-split only unbroken strings. Leave ample room for the
 // branded header, footer, page indicator and interactive controls.
-const PAGE_TEXT_LIMIT=1450;
+const PAGE_TEXT_LIMIT=1100;
 function paginateText(text,limit=PAGE_TEXT_LIMIT){
  const source=String(text??'');
  if(!Number.isInteger(limit)||limit<32)throw Error('Invalid handbook page limit.');
