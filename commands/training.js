@@ -35,63 +35,123 @@ const roleQuestions={
  ['An employee is on an approved LOA. How should activity checks handle them?',['Apply the same automatic notice regardless','Remove their roles automatically','Respect the LOA exemption'],2]]
 };
 function questions(role){return [...common,...(roleQuestions[role]||[])];}
+const waves=require('../utils/academyWaves');
+const pct=n=>n===null?'No completed attempts':n.toFixed(1)+'%';
 function quizCard(cfg,role,active){
- const q=questions(role)[active.index];
+ const q=active.questions[active.index];
  const row=new ActionRowBuilder().addComponents(q[1].map((_,i)=>new ButtonBuilder()
   .setCustomId('academy:'+role+':'+active.token+':'+active.index+':'+i)
   .setLabel(['A','B','C'][i]).setStyle(ButtonStyle.Primary)));
- return ui.card(cfg,'Training Quiz',handbook.GUIDE[role].label+' · Question '+(active.index+1)+' of '+active.count,
+ return ui.card(cfg,'Academy Assessment','Wave #'+active.waveId+' · '+role+' · Question '+(active.index+1)+' of '+active.count,
   ['**'+q[0]+'**',q[1].map((a,i)=>'**'+['A','B','C'][i]+'.** '+a).join('\n')],
-  'Choose one answer. Progress is saved after every response. Pass mark: 80%.', [row]);
+  'One completed attempt per wave. Progress is saved. Pass mark: '+active.pass+'%.',[row]);
 }
+const team=o=>ui.roleOption(o);
+const waveOption=o=>o.setName('wave').setDescription('Wave ID (defaults to latest)');
+const pageOption=o=>o.setName('page').setDescription('Results page').setMinValue(1);
+const indexOption=o=>o.setName('number').setDescription('Question number from /training bank list').setRequired(true).setMinValue(1).setMaxValue(20);
+function questionOptions(s){return s
+ .addStringOption(o=>o.setName('question').setDescription('Question text').setRequired(true).setMaxLength(500))
+ .addStringOption(o=>o.setName('a').setDescription('Answer A').setRequired(true).setMaxLength(300))
+ .addStringOption(o=>o.setName('b').setDescription('Answer B').setRequired(true).setMaxLength(300))
+ .addStringOption(o=>o.setName('c').setDescription('Answer C').setRequired(true).setMaxLength(300))
+ .addIntegerOption(o=>o.setName('correct').setDescription('Correct answer').setRequired(true).addChoices({name:'A',value:0},{name:'B',value:1},{name:'C',value:2}));}
+function status(w){return !w?'Not published':waves.isOpen(w)?'Open':'Closed';}
 module.exports={
  questions,quizCard,
- data:new SlashCommandBuilder().setName('training').setDescription('Astra staff academy and role-specific interactive assessments.')
- .addSubcommand(s=>s.setName('start').setDescription('Start onboarding for a team').addStringOption(o=>ui.roleOption(o)))
- .addSubcommand(s=>s.setName('quiz').setDescription('Start or resume your interactive knowledge assessment').addStringOption(o=>ui.roleOption(o)))
- .addSubcommand(s=>s.setName('progress').setDescription('View your training progress or authorized staff progress').addStringOption(o=>ui.roleOption(o)).addUserOption(o=>o.setName('member').setDescription('HR and management only: another member'))),
+ data:new SlashCommandBuilder().setName('training').setDescription('Independent Astra Academy assessments, quiz waves and results.')
+ .addSubcommand(s=>s.setName('start').setDescription('View Academy availability for your team').addStringOption(team))
+ .addSubcommand(s=>s.setName('quiz').setDescription('Start or resume the current quiz wave').addStringOption(team))
+ .addSubcommand(s=>s.setName('progress').setDescription('View your assessment history or authorized staff results').addStringOption(team).addUserOption(o=>o.setName('member').setDescription('HR/management: another member')).addIntegerOption(pageOption))
+ .addSubcommand(s=>s.setName('results').setDescription('HR/management: individual scores and team average for a wave').addStringOption(team).addIntegerOption(o=>waveOption(o).setMinValue(1)).addIntegerOption(pageOption))
+ .addSubcommand(s=>s.setName('averages').setDescription('HR/management: per-person averages across published waves').addStringOption(team).addIntegerOption(pageOption))
+ .addSubcommandGroup(g=>g.setName('bank').setDescription('Executive-only question bank controls')
+   .addSubcommand(s=>s.setName('list').setDescription('Inspect draft questions and answer key').addStringOption(team).addIntegerOption(pageOption))
+   .addSubcommand(s=>questionOptions(s.setName('add').setDescription('Add a draft question').addStringOption(team)))
+   .addSubcommand(s=>questionOptions(s.setName('edit').setDescription('Replace a draft question').addStringOption(team).addIntegerOption(indexOption)))
+   .addSubcommand(s=>s.setName('remove').setDescription('Remove a draft question').addStringOption(team).addIntegerOption(indexOption))
+   .addSubcommand(s=>s.setName('reset').setDescription('Restore the built-in question bank').addStringOption(team).addBooleanOption(o=>o.setName('confirm').setDescription('Confirm reset').setRequired(true))))
+ .addSubcommandGroup(g=>g.setName('wave').setDescription('Executive-only quiz scheduling and availability')
+   .addSubcommand(s=>s.setName('publish').setDescription('Publish a new wave using the current draft questions').addStringOption(team)
+      .addStringOption(o=>o.setName('name').setDescription('Wave title').setRequired(true).setMaxLength(80))
+      .addIntegerOption(o=>o.setName('pass').setDescription('Passing percentage (default 80)').setMinValue(1).setMaxValue(100))
+      .addIntegerOption(o=>o.setName('hours').setDescription('Optional duration before automatic closure').setMinValue(1).setMaxValue(8760)))
+   .addSubcommand(s=>s.setName('open').setDescription('Reopen the current wave').addStringOption(team))
+   .addSubcommand(s=>s.setName('close').setDescription('Close the current wave, retaining all progress').addStringOption(team))
+   .addSubcommand(s=>s.setName('list').setDescription('View published wave history').addStringOption(team).addIntegerOption(pageOption))),
  async execute(i){
-  const {cfg,roles}=ui.context(i);
-  const role=i.options.getString('team',true),sub=i.options.getSubcommand();
-  if(!ui.teamAccess(roles,role)&&!(sub==='progress'&&ui.canInspect(roles)))return ui.deny(i);
+  const {cfg,roles}=ui.context(i),g=i.guildId,uid=i.user.id;
+  const role=i.options.getString('team',true),sub=i.options.getSubcommand(),group=i.options.getSubcommandGroup(false);
+  const defaults=questions(role),page=i.options.getInteger('page')||1;
+  if(group&&!ui.canEditDocs(i))return ui.deny(i,'Only configured executives and ownership can change Academy settings.');
+  const inspecting=['results','averages'].includes(sub)&&!group;
+  if(inspecting&&!ui.canInspect(roles))return ui.deny(i,'Only HR and management can view team results.');
+  if(!group&&!inspecting&&!ui.teamAccess(roles,role)&&!(sub==='progress'&&ui.canInspect(roles)))return ui.deny(i);
   try{
+   if(group==='bank'){
+    if(sub==='list'){
+      const bank=waves.view(g,role,defaults).draft;
+      return i.reply(ui.card(cfg,'Draft Question Bank',role+' · '+bank.length+' questions',
+       bank.slice((page-1)*4,page*4).map((q,j)=>'**'+((page-1)*4+j+1)+'. '+q[0]+'**\n'+q[1].map((a,k)=>['A','B','C'][k]+'. '+a+(k===q[2]?' [correct]':'')).join('\n')),
+       'Page '+page+' of '+Math.max(1,Math.ceil(bank.length/4))+'. Edits only affect future waves.'));
+    }
+    if(sub==='reset'&&!i.options.getBoolean('confirm'))return ui.deny(i,'Confirm the reset first.');
+    const q=['add','edit'].includes(sub)?[i.options.getString('question',true),['a','b','c'].map(x=>i.options.getString(x,true)),i.options.getInteger('correct',true)]:null;
+    const bank=waves.edit(g,role,defaults,sub,i.options.getInteger('number'),q);
+    return i.reply(ui.card(cfg,'Question Bank Updated',role+' · '+bank.length+' draft questions',[],'Published waves and historical results are unchanged.'));
+   }
+   if(group==='wave'){
+    if(sub==='list'){
+     const t=waves.view(g,role,defaults),list=t.waves.slice().reverse();
+     return i.reply(ui.card(cfg,'Quiz Waves',role+' · '+list.length+' published waves',
+      [list.slice((page-1)*12,page*12).map(w=>'**#'+w.id+' '+w.name+'** · '+(w.id===t.current?status(w):'Archived')+' · '+Object.keys(w.attempts).length+' submissions').join('\n')||'No waves published.'],
+      'Page '+page+' of '+Math.max(1,Math.ceil(list.length/12))));
+    }
+    const w=sub==='publish'?waves.publish(g,role,defaults,i.options.getString('name',true),i.options.getInteger('pass')||80,uid,i.options.getInteger('hours')):waves.setOpen(g,role,sub==='open',uid);
+    return i.reply(ui.card(cfg,'Quiz Wave Updated','#'+w.id+' · '+w.name,
+     ['**Availability:** '+status(w),'**Questions:** '+w.questions.length+' · **Pass mark:** '+w.pass+'%','**Deadline:** '+(w.closesAt?ui.timestamp(w.closesAt):'Until manually closed')],
+     'Participants: /training quiz team:'+role+'. No public announcement or role change was made.'));
+   }
+   if(sub==='results'){
+    const result=waves.results(g,role,i.options.getInteger('wave')),w=result.wave;
+    return i.reply(ui.card(cfg,'Wave Results','#'+w.id+' · '+w.name,
+      ['**Average:** '+pct(result.average)+' · **Passed:** '+result.passed+'/'+result.rows.length+' · **In progress:** '+result.active,
+       result.rows.slice((page-1)*15,page*15).map(a=>'<@'+a.userId+'> · '+a.score+'/'+a.count+' ('+pct(a.percent)+') · '+(a.passed?'Passed':'Not passed')).join('\n')||'No completed results on this page.'],
+      'Page '+page+' of '+Math.max(1,Math.ceil(result.rows.length/15))+' · Incomplete attempts are excluded from averages.'));
+   }
+   if(sub==='averages'){
+    const t=waves.view(g,role),ids=[...new Set(t.waves.flatMap(w=>Object.keys(w.attempts)))];
+    return i.reply(ui.card(cfg,'Individual Assessment Averages',role+' · '+ids.length+' participants',
+     [ids.slice((page-1)*15,page*15).map(id=>{const p=waves.person(g,role,id);return '<@'+id+'> · '+pct(p.average)+' · '+p.rows.length+' completed waves';}).join('\n')||'No completed waves yet.'],
+     'Page '+page+' of '+Math.max(1,Math.ceil(ids.length/15))+' · Each completed wave has equal weight.'));
+   }
    if(sub==='start'){
-    ops.startTraining(i.guildId,i.user.id,role);
-    const p=ops.progress(i.guildId,i.user.id,role);
-    return i.reply(ui.card(cfg,'Welcome to Astra Academy',handbook.GUIDE[role].label,
-     ['**01 / Read**  /handbook '+role,'**02 / Acknowledge**  /handbook acknowledge team:'+role+' version:'+p.version,
-      '**03 / Assess**  /training quiz team:'+role,'**04 / Review**  /training progress team:'+role],
-     'Training covers baseline operational standards; completion does not grant additional Discord permissions.'));
+    const w=waves.select(g,role);
+    return i.reply(ui.card(cfg,'Astra Academy',role+' · '+status(w),
+     [w?'**Current wave:** #'+w.id+' '+w.name+' · '+w.questions.length+' questions':'No quiz wave published yet.',
+      '**Participate:** /training quiz team:'+role,'**Your scores:** /training progress team:'+role],
+     'Handbooks are independent reference guides. No acknowledgement is required to take a quiz.'));
    }
-   if(sub==='quiz'){
-    const a=ops.startQuiz(i.guildId,i.user.id,role,questions(role).length);
-    return i.reply(quizCard(cfg,role,a));
-   }
+   if(sub==='quiz')return i.reply(quizCard(cfg,role,waves.start(g,role,uid)));
    const target=i.options.getUser('member')||i.user;
-   if(target.id!==i.user.id&&!ui.canInspect(roles))return ui.deny(i,'Only HR and management can inspect another member’s training.');
-   const p=ops.progress(i.guildId,target.id,role);
-   return i.reply(ui.card(cfg,'Training Progress','<@'+target.id+'> · '+handbook.GUIDE[role].label,
-    ['**Handbook version:** '+p.version+'\n'+ui.statusText(p),
-     '**Onboarding:** '+(p.complete?'Complete':p.assigned?'Assigned':p.started?'In progress':'Not started'),
-     '**Last assessment:** '+(p.lastAttempt?p.lastAttempt.score+'/'+p.lastAttempt.count+' · '+(p.lastAttempt.passed?'Passed':'Not passed'):'No attempt'),
-     '**Current quiz:** '+(p.active?p.active.index+'/'+p.active.count+' answered':'Not active')],
-    'A current acknowledgement and passing assessment are both required.'));
-  }catch(error){return ui.expectedError(i,error);}
+   if(target.id!==uid&&!ui.canInspect(roles))return ui.deny(i,'Only HR and management can view another member’s scores.');
+   const p=waves.person(g,role,target.id),legacy=ops.read(g).members[target.id]?.training?.[role]?.attempts||[];
+   return i.reply(ui.card(cfg,'Assessment History','<@'+target.id+'> · '+role,
+    ['**Wave average:** '+pct(p.average)+' · **Completed waves:** '+p.rows.length,
+     p.rows.slice().reverse().slice((page-1)*10,page*10).map(a=>'#'+a.waveId+' '+a.name+' · '+a.score+'/'+a.count+' · '+(a.passed?'Passed':'Not passed')).join('\n')||'No completed waves on this page.',
+     '**Previous Academy:** '+legacy.length+' legacy attempts'+(legacy.length?' · average '+pct(legacy.reduce((sum,a)=>sum+a.score/a.count*100,0)/legacy.length):'')],
+    'Page '+page+' of '+Math.max(1,Math.ceil(p.rows.length/10))+' · Legacy attempts are retained separately.'));
+  }catch(e){return ui.expectedError(i,e);}
  },
  async handleAnswer(i){
-  const [,role,token,indexText,choiceText]=i.customId.split(':');
-  const {cfg,roles}=ui.context(i);
+  const [,role,token,index,choice]=i.customId.split(':'),{cfg,roles}=ui.context(i);
   if(!ui.teamAccess(roles,role))return ui.deny(i);
-  const index=Number(indexText),choice=Number(choiceText),q=questions(role)[index];
-  if(!q||!Number.isInteger(choice)||choice<0||choice>=q[1].length)return ui.deny(i,'Invalid quiz choice.');
   try{
-   const result=ops.answer(i.guildId,i.user.id,role,token,index,choice===q[2]);
-   const payload=result.done?ui.card(cfg,'Assessment Results',result.passed?'**Passed!**':'**Not passed yet.**',
-    ['**Score:** '+result.score+'/'+result.count+' ('+Math.round(result.score/result.count*100)+'%)',
-     '**Handbook version:** '+result.version,'**Next step:** '+(result.passed?'Check /training progress and acknowledge the handbook.':'Review the handbook and retry /training quiz.')],
-    'No role, pay or disciplinary decision is made automatically.'):quizCard(cfg,role,result);
-   // An update preserves the existing message's privacy; only set V2 here.
+   const a=waves.answer(i.guildId,role,i.user.id,token,Number(index),Number(choice));
+   const payload=a.done?ui.card(cfg,'Assessment Complete',a.passed?'Passed':'Not passed',
+    ['**Wave:** #'+a.waveId,'**Score:** '+a.score+'/'+a.count+' · '+pct(a.score/a.count*100)],
+    'Your result is saved. Contact an executive for questions; no roles or penalties change automatically.'):quizCard(cfg,role,a);
    return i.update({...payload,flags:MessageFlags.IsComponentsV2});
-  }catch(error){return ui.expectedError(i,error);}
+  }catch(e){return ui.expectedError(i,e);}
  }
 };
