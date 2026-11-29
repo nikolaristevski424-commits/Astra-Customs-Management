@@ -5,6 +5,8 @@ const designerProfiles = require('../utils/designerProfiles');
 const perms = require('../utils/permissions');
 const { parseColor } = require('../utils/embeds');
 const { sendAsPanel } = require('../utils/respond');
+const { bannerUrl } = require('../utils/visualSystem');
+const { withFooter } = require('../utils/footerBranding');
 
 const PORTFOLIO_CHANNEL_ID='1538911323268841502';
 const inProgress=new Set();
@@ -31,7 +33,8 @@ async function createOrUpdateProfile(interaction,cfg,designer,specialties){
         throw Error('The configured portfolio channel must be a text or forum channel in this server.');
     const prior=designerProfiles.get(guildId,designer.id)||{};
     const embed=profileEmbed(cfg,designer,specialties,portfolio.listByDesigner(guildId,designer.id).slice(-10).reverse());
-    const ping={content:'<@'+designer.id+'> Your portfolio is ready! Please upload your previous work, examples and relevant design screenshots in this thread. Only share work you are permitted to showcase.',embeds:[embed],allowedMentions:{parse:[],users:[designer.id]}};
+    const branded=withFooter({embeds:[new EmbedBuilder().setImage(bannerUrl('portfolio')),embed]},cfg);
+    const ping={content:'<@'+designer.id+'> Your portfolio is ready! Please upload your previous work, examples and relevant design screenshots in this thread. Only share work you are permitted to showcase.',embeds:branded.embeds,allowedMentions:{parse:[],users:[designer.id]}};
     let thread;
     let messageId=prior.profileMessageId||null;
     if(prior.threadId){
@@ -64,7 +67,7 @@ async function createOrUpdateProfile(interaction,cfg,designer,specialties){
             catch(error){if(Number(error.code)!==10008)throw error;}
         }
         if(existing){
-            await existing.edit({embeds:[embed],allowedMentions:{parse:[]}});
+            await existing.edit({embeds:branded.embeds,allowedMentions:{parse:[]}});
         }else{
             const sent=await thread.send(ping);
             messageId=sent.id;
