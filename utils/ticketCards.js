@@ -3,10 +3,12 @@ const {makeCard,COLORS,safe}=require('./visualSystem');
 
 const TERMS='https://astra-customs-terms.vercel.app/';
 const SHOP='https://www.roblox.com/games/102262993580557/Astra-Customs-Shop';
-function buttons(channelId,{order=false}={}){
+function buttons(channelId,{order=false,claimedBy=null}={}){
  return new ActionRowBuilder().addComponents(
   new ButtonBuilder().setCustomId('ticket_claim_'+channelId)
-   .setLabel(order?'Claim Order':'Claim Ticket').setEmoji('🙋').setStyle(ButtonStyle.Primary),
+   .setLabel(claimedBy?'Claimed':order?'Claim Order':'Claim Ticket').setEmoji('🙋').setStyle(ButtonStyle.Primary).setDisabled(!!claimedBy),
+  new ButtonBuilder().setCustomId('ticket_force_unclaim_'+channelId)
+   .setLabel('Force Unclaim').setStyle(ButtonStyle.Secondary),
   new ButtonBuilder().setCustomId('ticket_close_'+channelId)
    .setLabel('Request Close').setEmoji('🔒').setStyle(ButtonStyle.Secondary),
   new ButtonBuilder().setCustomId('ticket_close_instant_'+channelId)
@@ -28,7 +30,7 @@ function ticket(cfg,{type,channelId,userId,reason,reportedUser,evidence,claimedB
    note:'**NEXT STEP**  Describe any additional details below. Our reviewers will respond in this channel.\n'+
         '**Privacy**  This ticket is restricted to its opener and authorized reviewers.\n'+
         '**Terms**  '+TERMS+'  ·  Never share passwords or verification codes.',
-   rows:[buttons(channelId)],
+   rows:[buttons(channelId,{claimedBy})],
    ...(type==='marketplace'?{bannerKey:'marketplace'}:{}),
    accentColor:colors[type]||COLORS.blue
  });
