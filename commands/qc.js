@@ -59,7 +59,7 @@ module.exports = {
         const guildId = interaction.guildId;
         const cfg = config.getConfig(guildId);
 
-        const isDesigner = Object.keys(cfg.commissionRates || {}).some((roleId) => interaction.member.roles.cache.has(roleId));
+        const isDesigner = perms.isDesigner(interaction.member, cfg);
         if (!perms.isStaff(interaction.member, cfg) && !isDesigner) {
             return interaction.reply({ content: 'Only designers or staff can submit to quality control.', ephemeral: true });
         }
