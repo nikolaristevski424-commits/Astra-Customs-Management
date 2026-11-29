@@ -30,6 +30,9 @@ module.exports={
    .addUserOption(o=>userOption(o,true)).addStringOption(o=>ui.roleOption(o))
    .addBooleanOption(o=>o.setName('notify').setDescription('Send a private onboarding message (default: yes)')))
  .addSubcommand(s=>s.setName('dashboard').setDescription('HR/management: operational staff summary'))
+ .addSubcommand(s=>s.setName('roster').setDescription('HR/management: view recorded onboarding by team')
+    .addStringOption(o=>ui.roleOption(o))
+    .addIntegerOption(o=>o.setName('page').setDescription('Page number').setMinValue(1)))
  .addSubcommand(s=>s.setName('audit').setDescription('HR/management: view recent staff workspace actions')
    .addIntegerOption(o=>o.setName('page').setDescription('Audit page').setMinValue(1)))
  .addSubcommandGroup(g=>g.setName('tasks').setDescription('Assign, submit and review private team tasks')
@@ -39,6 +42,9 @@ module.exports={
     .addIntegerOption(o=>o.setName('due_hours').setDescription('Optional hours until deadline').setMinValue(1).setMaxValue(8760)))
    .addSubcommand(s=>s.setName('list').setDescription('List your tasks; authorized managers can inspect other members')
     .addUserOption(o=>userOption(o)).addStringOption(o=>o.setName('status').setDescription('Filter tasks').addChoices(...['assigned','submitted','returned','completed','cancelled','open','all'].map(value=>({name:value,value}))))
+    .addIntegerOption(o=>o.setName('page').setDescription('Page number').setMinValue(1)))
+   .addSubcommand(s=>s.setName('queue').setDescription('HR/management: view team-wide tasks')
+    .addStringOption(o=>o.setName('status').setDescription('Filter tasks').addChoices(...['open','submitted','assigned','returned','completed','cancelled','all'].map(value=>({name:value,value}))))
     .addIntegerOption(o=>o.setName('page').setDescription('Page number').setMinValue(1)))
    .addSubcommand(s=>s.setName('view').setDescription('Read one task').addIntegerOption(idOption))
    .addSubcommand(s=>s.setName('complete').setDescription('Submit your assigned task for review').addIntegerOption(idOption).addStringOption(o=>noteOption(o,true)))
@@ -69,6 +75,14 @@ module.exports={
      const rows=list.slice((page-1)*10,page*10);
      return i.reply(ui.card(cfg,'Staff Task Queue','<@'+target.id+'> · '+list.length+' matching tasks',
       [rows.map(taskLine).join('\n')||'No matching tasks on this page.'],
+      'Page '+page+' of '+Math.max(1,Math.ceil(list.length/10))+' · /staff tasks view id:…'));
+    }
+    if(sub==='queue'){
+     if(!inspect)return ui.deny(i,'Only HR and management can view the full task queue.');
+     const status=i.options.getString('status')||'open',page=i.options.getInteger('page')||1;
+     const list=ops.tasks(g).filter(t=>status==='all'||(status==='open'?!closed(t):t.status===status));
+     return i.reply(ui.card(cfg,'Team Task Queue',list.length+' matching tasks',
+      [list.slice((page-1)*10,page*10).map(t=>taskLine(t)+' · <@'+t.assignee+'>').join('\n')||'No tasks on this page.'],
       'Page '+page+' of '+Math.max(1,Math.ceil(list.length/10))+' · /staff tasks view id:…'));
     }
     const id=i.options.getInteger('id',true),task=ops.read(g).tasks[id];
@@ -104,6 +118,15 @@ module.exports={
      return i.followUp({content:sent?'Private onboarding notice sent.':'Onboarding saved, but DMs are unavailable. Ask the member to run /training start.',flags:MessageFlags.Ephemeral});
     }
     return;
+   }
+   if(sub==='roster'){
+    if(!inspect)return ui.deny(i,'Only HR and management can view the onboarding roster.');
+    const team=i.options.getString('team',true),page=i.options.getInteger('page')||1;
+    const list=Object.keys(ops.read(g).members).map(id=>({id,p:ops.progress(g,id,team)}))
+       .filter(({p})=>p.assigned||p.started||p.acknowledged);
+    return i.reply(ui.card(cfg,'Onboarding Roster',GUIDE[team].label+' · '+list.length+' recorded members',
+     [list.slice((page-1)*12,page*12).map(({id,p})=>'<@'+id+'> · '+ui.statusText(p)).join('\n')||'No recorded members on this page.'],
+     'Page '+page+' of '+Math.max(1,Math.ceil(list.length/12))+' · This is recorded training history, not a live Discord-role membership list.'));
    }
    if(sub==='dashboard'||sub==='audit'){
     if(!inspect)return ui.deny(i,'Only HR and management can view staff workspace records.');
