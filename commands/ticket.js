@@ -5,6 +5,7 @@ const orders=require('../utils/orders');
 const progress=require('../utils/orderProgress');
 const perms=require('../utils/permissions');
 const {buildTranscript}=require('../utils/ticketClosing');
+const {makeCard,COLORS}=require('../utils/visualSystem');
 
 const EPHEMERAL=MessageFlags.Ephemeral;
 const MAX_TRANSCRIPT_BYTES=8 * 1024 * 1024;
@@ -38,7 +39,12 @@ async function getTicket(interaction,cfg){
   if(!ticket || ticket.closedAt) return null;
   return ticket;
 }
-function reply(interaction,message){return interaction.reply({content:message,flags:EPHEMERAL,allowedMentions:{parse:[]}});}
+function reply(interaction,message){
+  return interaction.reply(makeCard(config.getConfig(interaction.guildId),{
+    title:'Ticket Desk',subtitle:'PRIVATE SUPPORT  /  TICKET OPERATIONS',
+    bannerKey:'tickets',intro:message,ephemeral:true,accentColor:COLORS.blue
+  }));
+}
 module.exports={
  data:new SlashCommandBuilder().setName('ticket').setDescription('Manage private tickets, assignments and transcripts')
   .addSubcommand(s=>s.setName('info').setDescription('View details and status of the current ticket'))
