@@ -55,11 +55,6 @@ async function open(interaction,type){
     const definition=routing(type);
     if(!definition)return interaction.reply({content:'Unknown ticket type.',flags:MessageFlags.Ephemeral});
     const guild=interaction.guild,guildId=interaction.guildId;
-    const allowance=tickets.ticketLimit(guildId,interaction.user.id);
-    if(!allowance.allowed)return interaction.reply({
-        content:'You already have '+allowance.count+' open tickets (maximum '+allowance.max+'). Close one before opening another. Orders do not count.',
-        flags:MessageFlags.Ephemeral
-    });
     const parent=await guild.channels.fetch(CATEGORY_ID).catch(()=>null);
     if(!parent || parent.type!==ChannelType.GuildCategory || String(parent.guildId)!==String(guildId))
         return interaction.reply({content:'The private ticket category is not available. Please contact management.',flags:MessageFlags.Ephemeral});
@@ -101,9 +96,8 @@ async function open(interaction,type){
         staffRoleIds:roles,transcriptChannelId:definition.transcriptChannelId,
     });
     if(!saved){
-        await channel.delete('User reached the three-ticket limit while ticket was being created')
-            .catch(error=>console.warn('[specialTickets] Could not remove untracked ticket:',error.message));
-        return interaction.editReply('You reached the maximum of '+tickets.MAX_OPEN_TICKETS+' open tickets. Orders do not count toward this limit.');
+        console.error('[specialTickets] Ticket storage failed unexpectedly for '+channel.id);
+        return interaction.editReply('Your channel was opened, but the bot could not track its ticket. Please contact management before proceeding.');
     }
     // Mention precisely the roles given access to this private ticket.
     // Management: configured manager/executive/ownership roles.
