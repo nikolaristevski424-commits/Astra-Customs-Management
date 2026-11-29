@@ -121,6 +121,7 @@ async function handleSelect(interaction) {
         if(selected==='support')return interaction.showModal(supportTicketModal());
         if(selected==='management')return interaction.showModal(specialTickets.form('management'));
         if(selected==='report')return interaction.showModal(specialTickets.form('report'));
+        if(selected==='marketplace')return interaction.showModal(specialTickets.form('marketplace'));
         return interaction.reply({content:'Unknown ticket type. Please choose a listed option.',flags:MessageFlags.Ephemeral});
     }
     if(interaction.customId==='astra_order_type')return orderFlow.category(interaction);
@@ -578,7 +579,7 @@ async function handleButton(interaction) {
         if(ticket.claimedBy)return interaction.reply({content:'This ticket is already claimed by <@'+ticket.claimedBy+'>.',flags:MessageFlags.Ephemeral});
         await interaction.deferReply({flags:MessageFlags.Ephemeral});
         const updated = tickets.update(guildId, channelId, { claimedBy: interaction.user.id, claimedAt: Date.now() });
-        if(updated.type==='management'||updated.type==='report'){
+        if(specialTickets.routing(updated.type)){
             // Keep confidential report evidence and management details in the
             // original opening embed instead of replacing it with generic support text.
             await interaction.channel.send({
@@ -659,7 +660,7 @@ async function handleButton(interaction) {
         if (!ticket || ticket.closedAt || interaction.channelId !== channelId) {
             return interaction.reply({content:'This is not an open ticket.',flags:MessageFlags.Ephemeral});
         }
-        const specialTeam=(ticket.type==='management'||ticket.type==='report') &&
+        const specialTeam=!!specialTickets.routing(ticket.type) &&
             (ticket.staffRoleIds||[]).some(roleId=>interaction.member?.roles?.cache?.has(roleId));
         if (!perms.isTicketStaff(interaction.member,cfg) && !perms.isManager(interaction.member,cfg) &&
             !specialTeam && interaction.user.id!=='1255248600850497568') {
@@ -843,6 +844,7 @@ async function handleModal(interaction) {
 
     if (customId === 'special_ticket_management') return specialTickets.open(interaction,'management');
     if (customId === 'special_ticket_report') return specialTickets.open(interaction,'report');
+    if (customId === 'special_ticket_marketplace') return specialTickets.open(interaction,'marketplace');
 
     if (customId === 'ticket_open_modal') {
         const reason = interaction.fields.getTextInputValue('reason');
