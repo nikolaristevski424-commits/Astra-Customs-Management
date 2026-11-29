@@ -35,6 +35,15 @@ function captureChanges(s,before,after){
   item.queueNotices.push({id:item.noticeCounter,previous:prev,current:next});
  }
 }
+async function persist(){
+ try{
+  const result=await store.flushStore(NAME);
+  return result.saved?'\nDatabase: saved to Supabase.':'\nDatabase: local backup only; Supabase is not configured.';
+ }catch(e){
+  console.warn('[sponsoredQueue] Cloud confirmation pending:',e.message);
+  return '\nDatabase: saved locally, cloud confirmation pending. Do not reset or wipe the bot yet. Use /paid backup to recheck.';
+ }
+}
 function paidBanner(){return process.env.PAID_AD_BANNER_URL||'https://raw.githubusercontent.com/nikolaristevski424-commits/Astra-Customs-Management/main/assets/banners/paid-ad-banner.webp';}
 function gap(ping){return (ping==='everyone'?5:3)*DAY;}
 const DATE_HELP='Use YYYY-MM-DD (e.g. 2026-12-10) or MM/DD/YYYY (e.g. 12/10/2026), optionally followed by a time like 3:30 PM. All plain dates use Central time; date-only bookings use noon. Leave blank or type auto for automatic scheduling.';
@@ -284,6 +293,12 @@ async function tickGuild(client,guildId){
    const canPost=!permissions||(permissions.has('SendMessages')&&permissions.has('EmbedLinks')&&(!['everyone','here'].includes(x.pingType)||permissions.has('MentionEveryone')));
    if(canPost&&schedule(state(guildId))[0]?.id===x.id&&state(guildId).items.find(y=>y.id===x.id)?.status==='queued'&&!state(guildId).items.some(y=>['review','posting'].includes(y.status))){
     change(guildId,x.id,{status:'posting',attemptAt:Date.now()});
+    // Confirm the posting marker before contacting Discord, so a host reset
+    // cannot silently restore a queued booking that was already delivered.
+    try{await store.flushStore(NAME);}catch(e){
+     change(guildId,x.id,{status:'queued',error:'Cloud confirmation pending; publication deferred.'});
+     console.warn('[sponsoredQueue] Publication deferred until database sync:',e.message);return;
+    }
     let giveaway=null;
     try{
      let payload;
@@ -295,12 +310,15 @@ async function tickGuild(client,guildId){
       const command=require('../commands/giveaway');
       giveaway=giveaways.create(guildId,{prize:x.body,winnerCount:x.winnerCount,hostedBy:x.buyerId,endsAt:Date.now()+x.durationMs,sponsor:x.server,sponsorInvite:x.invite,pingType:x.pingType,pingRoleId:x.pingRoleId});
       change(guildId,x.id,{giveawayId:giveaway.id});
+      await store.flushStore('giveaways');await store.flushStore(NAME);
       payload={...pingFor(x),embeds:[command.buildEmbed(cfg,giveaway)],components:[command.buildRow(giveaway)]};
      }
      const sent=await channel.send(asV2(payload,cfg));
      // Record successful delivery before ancillary giveaway bookkeeping.
      markPosted(guildId,x.id,sent);
      if(giveaway)giveaways.attachMessage(guildId,giveaway.id,sent.id,sent.channelId);
+     if(giveaway)await store.flushStore('giveaways');
+     await store.flushStore(NAME);
     }catch(e){const current=state(guildId).items.find(y=>y.id===x.id);if(current?.status!=='posted')change(guildId,x.id,{status:'review',error:String(e.message).slice(0,300)});console.error('[sponsoredQueue] publication needs review:',e.message);}
    }else console.warn('[sponsoredQueue] Missing post permissions in '+channelId);
   }
@@ -313,4 +331,4 @@ function start(client){
  const run=async()=>{for(const id of client.guilds.cache.keys())try{await tickGuild(client,id);}catch(e){console.error('[sponsoredQueue]',e.message);}};
  run();const timer=setInterval(run,60000);timer.unref?.();
 }
-module.exports={state,schedule,gap,DATE_HELP,estimate,calculatorPayload,ticketFor,upgrade,captureChanges,queueNoticePayload,TIERS,localDay,nextDay,paidBanner,parseDate,add,change,cancel,markPosted,recordPanel,panelPayload,refresh,notifyPositions,tickGuild,start};
+module.exports={state,schedule,gap,persist,DATE_HELP,estimate,calculatorPayload,ticketFor,upgrade,captureChanges,queueNoticePayload,TIERS,localDay,nextDay,paidBanner,parseDate,add,change,cancel,markPosted,recordPanel,panelPayload,refresh,notifyPositions,tickGuild,start};
