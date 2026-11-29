@@ -135,13 +135,32 @@ function calculatorPayload(guildId,ping='here'){
  const row=new ActionRowBuilder().addComponents(new StringSelectMenuBuilder().setCustomId('sponsor_calculator_ping').setPlaceholder('Select your ping type').addOptions({label:'Here ping',value:'here',default:ping==='here'},{label:'Everyone ping',value:'everyone',default:ping==='everyone'}));
  return withFooter({flags:MessageFlags.IsComponentsV2,components:[box,row],allowedMentions:{parse:[]}},cfg);
 }
+// Only forget the specific deleted panel, never bookings or a newer replacement
+// registered while Discord's request was in flight.
+function forgetPanel(guildId,kind,p){
+ const current=state(guildId).panels?.[kind];
+ if(!current||current.channelId!==p.channelId||current.messageId!==p.messageId)return false;
+ mutate(guildId,s=>{delete s.panels[kind];return s;});
+ return true;
+}
 async function refresh(client,guildId){
  const s=state(guildId),cfg=config.getConfig(guildId);
- for(const [kind,p] of Object.entries(s.panels)){
-  try{const ch=await client.channels.fetch(p.channelId);if(ch?.guildId!==guildId)continue;
-   const msg=await ch.messages.fetch(p.messageId);if(msg.author.id!==client.user.id)continue;
+ for(const [kind,p] of Object.entries(s.panels||{})){
+  try{
+   const ch=await client.channels.fetch(p.channelId);
+   if(ch?.guildId!==guildId||!ch.messages?.fetch)continue;
+   // Bypass cached messages: Discord may have deleted the panel since last refresh.
+   const msg=await ch.messages.fetch({message:p.messageId,force:true});
+   if(msg.author.id!==client.user.id)continue;
    await msg.edit(editV2(panelPayload(cfg,guildId,kind),msg,cfg));
-  }catch(e){console.warn('[sponsoredQueue] panel refresh:',e.message);}
+  }catch(e){
+   // Discord API: 10008 Unknown Message, 10003 Unknown Channel.
+   // Missing access, permissions, rate limits and network errors are not deletions.
+   if([10008,10003].includes(Number(e?.code))){
+    if(forgetPanel(guildId,kind,p))
+     console.info('[sponsoredQueue] Removed deleted panel '+p.messageId+'. Use /panel sponsorships to publish a replacement.');
+   }else console.warn('[sponsoredQueue] panel refresh:',e.message);
+  }
  }
 }
 async function notify(client,guildId,item,text,key){
