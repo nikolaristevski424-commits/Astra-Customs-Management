@@ -109,12 +109,12 @@ module.exports={
     ops.onboard(g,target.id,team,uid);
     const p=ops.progress(g,target.id,team);
     await i.reply(ui.card(cfg,'Onboarding Assigned','<@'+target.id+'> · '+GUIDE[team].label,
-      ['**Read:** /handbook '+team,'**Acknowledge:** /handbook acknowledge team:'+team+' version:'+p.version,
+      ['**Read:** /handbook → '+GUIDE[team].label,'**Acknowledge:** use the guide button (version '+p.version+')',
        '**Independent Academy:** /training start team:'+team,
        '**Status:** '+ui.statusText(p)],
       'No Discord roles or payment permissions were changed.'));
     if(i.options.getBoolean('notify')!==false){
-     const sent=await target.send({content:'Welcome to Astra Customs! You have been assigned '+GUIDE[team].label+' onboarding. In the Astra server, run /handbook '+team+' for your reference guide. Academy assessments are separate; use /training start team:'+team+' to check availability.',allowedMentions:{parse:[]}}).then(()=>true).catch(()=>false);
+     const sent=await target.send({content:'Welcome to Astra Customs! You have been assigned '+GUIDE[team].label+' onboarding. In the Astra server, run /handbook and select '+GUIDE[team].label+' for your reference guide. Academy assessments are separate; use /training start team:'+team+' to check availability.',allowedMentions:{parse:[]}}).then(()=>true).catch(()=>false);
      return i.followUp({content:sent?'Private onboarding notice sent.':'Onboarding saved, but DMs are unavailable. Ask the member to run /training start.',flags:MessageFlags.Ephemeral});
     }
     return;
@@ -155,7 +155,7 @@ module.exports={
     ['**Training and handbook status**\n'+(activeRoles.map(team=>team+' · '+ui.statusText(p.training.find(x=>x.role===team))).join('\n')||'No recorded team training.'),
      '**Work records**\n'+assignedTickets+' open claimed tickets · '+assignedOrders+' open assigned orders',
      '**Open tasks**\n'+(open.slice(0,6).map(taskLine).join('\n')||'No open tasks.')],
-     '/staff tasks list · /training progress · /handbook directory. Statistics are informational, not automatic performance grades.'));
+     '/staff tasks list · /training progress · /handbook → Command directory. Statistics are informational, not automatic performance grades.'));
   }catch(e){return ui.expectedError(i,e);}
  }
 };
