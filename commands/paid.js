@@ -3,26 +3,49 @@ const {isOwner}=require('../utils/ownership');
 const partner=require('../utils/partnerPosts');
 const queue=require('../utils/sponsoredQueue');
 const giveaways=require('../utils/giveaways');
-function common(sub,kind){
- return sub.setName(kind).setDescription('Schedule a sponsored '+(kind==='ad'?'advertisement':'giveaway'))
+const config=require('../utils/config');
+function common(sub,kind,name=kind){
+ return sub.setName(name).setDescription('Schedule a sponsored '+(kind==='ad'?'advertisement':'giveaway'))
  .addUserOption(o=>o.setName('buyer').setDescription('Customer who purchased this sponsorship').setRequired(true))
  .addStringOption(o=>o.setName('server').setDescription('Sponsor or server name').setRequired(true).setMaxLength(100))
  .addStringOption(o=>o.setName(kind==='ad'?'ad':'prize').setDescription(kind==='ad'?'Advertisement text':'Giveaway prize').setRequired(true).setMaxLength(kind==='ad'?1500:500))
  .addStringOption(o=>o.setName('invite').setDescription('Discord server invite URL').setRequired(true).setMaxLength(200))
  ;
 }
-function pingOptions(sub){return sub.addStringOption(o=>o.setName('date').setDescription('Optional earliest posting date (ISO time with timezone); omit for automatic scheduling'))
+function pingOptions(sub){return sub.addStringOption(o=>o.setName('date').setDescription('Optional: 12/10/2026 3 PM or 2026-12-10 (Central time); blank = automatic'))
  .addChannelOption(o=>o.setName('ticket').setDescription('Buyer’s open marketplace ticket (auto-detected when unique)').addChannelTypes(ChannelType.GuildText))
  .addStringOption(o=>o.setName('tier').setDescription('Confirmed purchased service level').addChoices(...queue.TIERS))
  .addStringOption(o=>o.setName('ping').setDescription('Notification type').addChoices(...partner.pingChoices))
  .addRoleOption(o=>o.setName('ping_role').setDescription('Only when ping is Selected role'));}
+function giveawayOptions(builder,name='giveaway'){
+ return pingOptions(common(builder,'giveaway',name)
+  .addStringOption(o=>o.setName('duration').setDescription('Giveaway duration e.g. 2d').setRequired(true))
+  .addIntegerOption(o=>o.setName('winners').setDescription('Number of winners').setMinValue(1).setMaxValue(10)))
+  .addChannelOption(o=>o.setName('channel').setDescription('Sponsored giveaway destination; defaults to configured channel').addChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement));
+}
+function bookingError(buyer,invite,requestedAt,ping){
+ if(!buyer?.id)return 'Select the purchasing customer in the buyer field.';
+ if(buyer.bot)return 'The selected buyer is a bot account. Select the customer’s Discord user instead.';
+ if(!invite)return 'Invalid invite. Enter a Discord invite like discord.gg/example or https://discord.com/invite/example.';
+ if(requestedAt===null)return queue.DATE_HELP;
+ return ping?.error||null;
+}
+function normalizeBookingInvite(input){
+ let value=String(input||'').trim().replace(/^<(.+)>$/,'$1').replace(/^\x60(.+)\x60$/,'$1');
+ const md=value.match(/^\[[^\]]*\]\((https:\/\/[^\s]+)\)$/i);
+ if(md)value=md[1];
+ // Strip share parameters only after recognizing a valid Discord invite host.
+ try{const u=new URL(/^https?:\/\//i.test(value)?value:'https://'+value);if(['discord.gg','www.discord.gg','discord.com','www.discord.com'].includes(u.hostname)&&u.protocol==='https:'&&!u.username&&!u.password&&!u.port){u.search='';u.hash='';return partner.normalizeInvite(u.href);}}catch{}
+ return partner.normalizeInvite(value);
+}
 const data=new SlashCommandBuilder().setName('paid').setDescription('Manage the sponsored advertising and giveaway queue')
  .addSubcommand(s=>pingOptions(common(s,'ad')))
- .addSubcommand(s=>pingOptions(common(s,'giveaway')
-  .addStringOption(o=>o.setName('duration').setDescription('Giveaway duration e.g. 2d').setRequired(true))
-  .addIntegerOption(o=>o.setName('winners').setDescription('Number of winners').setMinValue(1).setMaxValue(10))))
+ .addSubcommand(s=>giveawayOptions(s))
  .addSubcommand(s=>s.setName('queue').setDescription('View all scheduled sponsorships privately').addIntegerOption(o=>o.setName('page').setDescription('Page number').setMinValue(1)))
  .addSubcommand(s=>s.setName('cancel').setDescription('Cancel a queued sponsorship').addIntegerOption(o=>o.setName('id').setDescription('Sponsorship ID').setRequired(true)))
+ .addSubcommand(s=>s.setName('reschedule').setDescription('Change the earliest posting date of a queued booking')
+  .addIntegerOption(o=>o.setName('id').setDescription('Booking ID from /paid queue').setRequired(true))
+  .addStringOption(o=>o.setName('date').setDescription('12/10/2026 3 PM, 2026-12-10, or auto (Central time)').setRequired(true)))
  .addSubcommand(s=>s.setName('link-ticket').setDescription('Link an existing booking to its buyer’s marketplace ticket')
   .addIntegerOption(o=>o.setName('id').setDescription('Booking ID').setRequired(true))
   .addChannelOption(o=>o.setName('ticket').setDescription('Buyer’s open marketplace ticket').addChannelTypes(ChannelType.GuildText).setRequired(true)))
@@ -38,6 +61,17 @@ module.exports={data,async execute(i){
   return i.reply({content:'**Combined sponsorship queue · page '+page+'/'+pages+'**\n'+(list.slice((page-1)*10,page*10).map(x=>'#'+x.position+' | ID '+x.id+' | '+x.kind+' | '+(x.tier||'standard')+' | '+x.server.replace(/[@<>]/g,'').slice(0,80)+' | '+x.status+' | <t:'+Math.floor(x.due/1000)+':F>').join('\n')||'Empty'),flags:MessageFlags.Ephemeral,allowedMentions:{parse:[]}});
  }
  await i.deferReply({flags:MessageFlags.Ephemeral});
+ if(sub==='reschedule'){
+  const id=i.options.getInteger('id',true),item=queue.state(guildId).items.find(x=>x.id===id);
+  if(!item||item.status!=='queued')return i.editReply('Only queued bookings can be rescheduled.');
+  const date=i.options.getString('date',true),requestedAt=queue.parseDate(date);
+  if(requestedAt===null)return i.editReply(queue.DATE_HELP);
+  if(!/^auto(?:matic)?$/i.test(date.trim())&&requestedAt<Date.now())return i.editReply('Choose a future posting date or type auto.');
+  queue.change(guildId,id,{requestedAt,rescheduledBy:i.user.id,rescheduledAt:Date.now()});
+  const entry=queue.schedule(queue.state(guildId)).find(x=>x.id===id);
+  await i.editReply('Booking #'+id+' updated. Position #'+entry.position+' · estimated posting <t:'+Math.floor(entry.due/1000)+':F>. Existing cooldowns still apply.');
+  await queue.tickGuild(i.client,guildId);return;
+ }
  if(sub==='link-ticket'){
   const id=i.options.getInteger('id',true),item=queue.state(guildId).items.find(x=>x.id===id);
   if(!item||item.status!=='queued')return i.editReply('Select an existing queued sponsorship.');
@@ -66,15 +100,33 @@ module.exports={data,async execute(i){
   }
   await queue.refresh(i.client,guildId);await queue.notifyPositions(i.client,guildId);return i.editReply('Review resolved.');
  }
- const buyer=i.options.getUser('buyer',true),invite=partner.normalizeInvite(i.options.getString('invite',true)),date=i.options.getString('date'),requestedAt=date?queue.parseDate(date):Date.now();
+ return executeBooking(i,sub);
+}};
+async function executeBooking(i,sub){
+ const guildId=i.guildId;
+ const buyer=i.options.getUser('buyer',true),invite=normalizeBookingInvite(i.options.getString('invite',true)),date=i.options.getString('date'),requestedAt=queue.parseDate(date);
  const ping=partner.pingOptions(i);
- if(buyer.bot||!invite||requestedAt===null||ping.error)return i.editReply(ping.error||'Choose a human buyer and valid Discord invite. Leave date blank for automatic scheduling, or enter a valid ISO date/time with timezone.');
+ const error=bookingError(buyer,invite,requestedAt,ping);
+ if(error)return i.editReply(error);
+ if(date&&!/^auto(?:matic)?$/i.test(date.trim())&&requestedAt<Date.now())return i.editReply('The posting date is in the past. Choose a future date or leave it blank for automatic scheduling.');
  const durationMs=sub==='giveaway'?giveaways.parseDuration(i.options.getString('duration',true)):null;
  if(sub==='giveaway'&&(!durationMs||durationMs>30*86400000))return i.editReply('Giveaway duration must be between 1 second and 30 days.');
  const tier=i.options.getString('tier')||'standard';
+ let channelIdOverride=null;
+ if(sub==='giveaway'){
+  const target=i.options.getChannel('channel');
+  if(target&&target.guildId!==guildId)return i.editReply('Choose a sponsored giveaway channel in this server.');
+  channelIdOverride=target?.id||null;
+  if(!channelIdOverride&&!queue.state(guildId).giveawayChannelId&&!config.getConfig(guildId).giveawayChannelId)
+   return i.editReply('Choose the giveaway destination using channel, or configure it with /panel sponsorships giveaway_channel.');
+ }
  let ticketId;try{ticketId=queue.ticketFor(guildId,buyer.id,i.options.getChannel('ticket')?.id,i.channelId);}catch(e){return i.editReply(e.message);}
- const item=queue.add(guildId,{ticketId,tier,kind:sub,buyerId:buyer.id,server:i.options.getString('server',true),body:i.options.getString(sub==='ad'?'ad':'prize',true),invite,requestedAt,pingType:i.options.getString('ping')||'none',pingRoleId:i.options.getRole('ping_role')?.id||null,durationMs,winnerCount:i.options.getInteger('winners')||1});
+ const item=queue.add(guildId,{ticketId,tier,kind:sub,buyerId:buyer.id,server:i.options.getString('server',true),body:i.options.getString(sub==='ad'?'ad':'prize',true),invite,requestedAt,pingType:i.options.getString('ping')||'none',pingRoleId:i.options.getRole('ping_role')?.id||null,durationMs,winnerCount:sub==='giveaway'?(i.options.getInteger('winners')||1):1,channelIdOverride});
  const entry=queue.schedule(queue.state(guildId)).find(x=>x.id===item.id);
  await i.editReply('Sponsorship **#'+item.id+'** added at position **#'+entry.position+'**. Estimated publication <t:'+Math.floor(entry.due/1000)+':F>. '+(ticketId?'Ticket: <#'+ticketId+'>.':'No unique marketplace ticket found; use /paid link-ticket to link one.'));
  await queue.tickGuild(i.client,guildId);
-}};
+}
+module.exports.giveawayOptions=giveawayOptions;
+module.exports.executeBooking=executeBooking;
+module.exports.bookingError=bookingError;
+module.exports.normalizeBookingInvite=normalizeBookingInvite;
