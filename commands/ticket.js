@@ -51,6 +51,7 @@ module.exports={
   .addSubcommand(s=>s.setName('transfer').setDescription('Move this ticket to the correct department without losing its history')
     .addStringOption(o=>o.setName('type').setDescription('New ticket department').setRequired(true).addChoices(...Object.entries(transfer.TYPES).map(([value,name])=>({name,value}))))
     .addStringOption(o=>o.setName('reason').setDescription('Why this ticket is being transferred').setMaxLength(500)))
+  .addSubcommand(s=>s.setName('refresh').setDescription('Refresh the original ticket card without sending another message'))
   .addSubcommand(s=>s.setName('info').setDescription('View details and status of the current ticket'))
   .addSubcommand(s=>s.setName('list').setDescription('View the latest open tickets (staff only)'))
   .addSubcommand(s=>s.setName('stats').setDescription('View ticket workload statistics (managers only)'))
@@ -97,8 +98,22 @@ module.exports={
       await interaction.deferReply({flags:EPHEMERAL});
       try{
         const result=await transfer.transfer(interaction,cfg,interaction.options.getString('type',true),interaction.options.getString('reason'));
-        return interaction.editReply('Ticket transferred to **'+transfer.TYPES[result.target]+'**. The channel and conversation were preserved; reviewer permissions and ticket routing were updated.'+(result.target==='marketplace'?' You can now use /paid ad, /sponsored-giveaway and /paid link-ticket here.':'')+(result.notified?'':' The transfer succeeded, but the new ticket notification could not be posted.'));
+        return interaction.editReply('Ticket transferred to **'+transfer.TYPES[result.target]+'**. The channel and conversation were preserved; reviewer permissions and ticket routing were updated.'+(result.target==='marketplace'?' You can now use /paid ad, /sponsored-giveaway and /paid link-ticket here.':'')+(result.notified?'':' The opener notification could not be posted.')+(result.cardUpdated?'':' The original card could not be edited; no duplicate was posted. Try /ticket refresh.'));
       }catch(error){return interaction.editReply('Transfer could not be completed: '+error.message);}
+    }
+    if(sub==='refresh'){
+      if(!transfer.authorized(interaction,cfg,ticket))return reply(interaction,'Only authorized ticket reviewers or management can refresh the card.');
+      await interaction.deferReply({flags:EPHEMERAL});
+      try{
+        if(ticket.type==='order'&&ticket.orderId){
+          const order=orders.findOrder(interaction.guildId,ticket.orderId);
+          if(!order)return interaction.editReply('Linked order not found.');
+          await progress.refresh(interaction.client,interaction.guildId,cfg,order);
+          return interaction.editReply('Order card refresh requested.');
+        }
+        const ok=await transfer.refreshCard(interaction.channel,{...ticket,guildId:interaction.guildId},cfg,interaction.client.user.id);
+        return interaction.editReply(ok?'Original ticket card refreshed.':'No original bot-authored ticket card was found. No duplicate was posted.');
+      }catch(error){return interaction.editReply('Could not refresh the ticket card: '+error.message);}
     }
     if(sub==='info'){
       // The channel is private; ticket details are only returned to the current member.
