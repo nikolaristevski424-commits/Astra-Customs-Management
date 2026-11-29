@@ -1,4 +1,4 @@
-const {ChannelType,OverwriteType,PermissionsBitField}=require('discord.js');
+const {ChannelType,OverwriteType,PermissionsBitField,MessageFlags}=require('discord.js');
 const tickets=require('./tickets');
 const special=require('./specialTickets');
 const recovery=require('./ticketRecovery');
@@ -40,6 +40,37 @@ function overwrites(guild,botId,ticket,dest){
  for(const id of new Set([special.FOUNDER_ID,botId]))if(id&&id!==ticket.userId)entries.push({id,type:OverwriteType.Member,allow});
  return entries;
 }
+// Find the current bot-authored ticket card without posting a duplicate.
+function matchesCard(message,ticket,botId){
+ const meta=recovery.botCard([message],ticket.channelId,botId);
+ return meta&&meta.userId===ticket.userId&&meta.type!=='order';
+}
+async function findCard(channel,ticket,botId){
+ if(!channel.messages?.fetch)return null;
+ if(ticket.ticketCardMessageId){
+  try{
+   const msg=await channel.messages.fetch(ticket.ticketCardMessageId);
+   if(matchesCard(msg,ticket,botId))return msg;
+  }catch(e){if(Number(e.code)!==10008)console.warn('[ticketTransfer] Card lookup:',e.message);}
+ }
+ let before;
+ while(true){
+  const page=await channel.messages.fetch({limit:100,...(before?{before}:{})});
+  const list=[...page.values()];
+  const match=list.find(msg=>matchesCard(msg,ticket,botId));
+  if(match)return match;
+  if(list.length<100||list.at(-1)?.id===before)return null;
+  before=list.at(-1).id;
+ }
+}
+async function refreshCard(channel,ticket,cfg,botId){
+ const msg=await findCard(channel,ticket,botId);
+ if(!msg)return false;
+ const payload=cards.ticket(cfg,ticket);
+ await msg.edit({...payload,flags:MessageFlags.IsComponentsV2,content:null,embeds:[],allowedMentions:{parse:[]}});
+ tickets.update(channel.guildId||channel.guild?.id||ticket.guildId,channel.id,{ticketCardMessageId:msg.id});
+ return true;
+}
 async function transfer(i,cfg,target,reason){
  const guildId=i.guildId,channel=i.channel,key=guildId+':'+channel.id;
  if(transferring.has(key))throw Error('Another transfer is in progress.');
@@ -65,12 +96,13 @@ async function transfer(i,cfg,target,reason){
   // permissions or preserve unrelated role/member grants from the old team.
   await channel.edit({name,parent:dest.parent,topic:recovery.topicFor({type:target,userId:ticket.userId}),permissionOverwrites:overwrites(i.guild,i.client.user.id,latest,dest),reason:'Astra ticket transfer '+source+' -> '+target+' by '+i.user.id});
   const updated=tickets.update(guildId,channel.id,{type:target,staffRoleIds:dest.roles,transcriptChannelId:dest.transcriptChannelId,claimedBy:null,claimedAt:null,customName:null,transferHistory:[...(latest.transferHistory||[]),audit]});
-  let notified=true;
+  let notified=true,cardUpdated=false;
+  try{cardUpdated=await refreshCard(channel,{...updated,guildId},cfg,i.client.user.id);}
+  catch(e){console.warn('[ticketTransfer] Existing card could not be edited:',e.message);}
   try{
-   await channel.send({content:'<@'+updated.userId+'> Your ticket has been transferred to **'+TYPES[target]+'**. '+dest.roles.map(id=>'<@&'+id+'>').join(' '),allowedMentions:{parse:[],users:[updated.userId],roles:dest.roles}});
-   await channel.send(cards.ticket(cfg,{...updated,reason:(updated.reason||'Original request')+'\n\nTransferred from '+TYPES[source]+': '+audit.reason}));
+   await channel.send({content:'<@'+updated.userId+'> Your ticket has been transferred to **'+TYPES[target]+'**.',allowedMentions:{parse:[],users:[updated.userId],roles:[],repliedUser:false}});
   }catch(e){notified=false;console.warn('[ticketTransfer] Transfer saved but notification failed:',e.message);}
-  return {updated,notified,source,target};
+  return {updated,notified,cardUpdated,source,target};
  }finally{transferring.delete(key);}
 }
-module.exports={TYPES,route,authorized,validate,overwrites,transfer};
+module.exports={TYPES,route,authorized,validate,overwrites,transfer,findCard,refreshCard};
