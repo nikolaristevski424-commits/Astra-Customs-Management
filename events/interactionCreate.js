@@ -133,6 +133,7 @@ async function handleSelect(interaction) {
 
 async function handleButton(interaction) {
     const { customId } = interaction;
+    if(customId.startsWith('academy:')) return require('../commands/training').handleAnswer(interaction);
     if(customId.startsWith('deadchat_vote_')||customId.startsWith('community_vote_')) return deadchatCmd.handleVote(interaction);
 
     const guildId = interaction.guildId;
