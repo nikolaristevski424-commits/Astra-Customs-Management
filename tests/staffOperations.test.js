@@ -124,7 +124,9 @@ test('ordinary managers and administrators cannot change handbooks or quiz banks
  process.env.MANAGER_ROLE_IDS='111111111111111111';
  try{
   const manager=i(handbook,'edit',{roles:['111111111111111111'],values:{team:'designer',section:'daily',text:'No'}});
-  await handbook.execute(manager);
+  manager.member.permissions.has=()=>true;
+  manager.customId='hb:'+U+':edit:designer:daily:1';
+  await handbook.handle(manager);
   assert.match(manager.replies[0].content,/Only configured executives/);
   const q=i(training,'list',{roles:['111111111111111111'],group:'bank',values:{team:'designer'}});
   await training.execute(q);
