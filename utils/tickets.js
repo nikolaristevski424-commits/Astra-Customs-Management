@@ -12,16 +12,17 @@ function findOpenForUser(guildId, userId, type = null) {
     return Object.values(all).find((ticket) => ticket.userId === userId && !ticket.closedAt && (!type || ticket.type === type));
 }
 
-// Orders are separate from the support/management/report ticket allowance.
-const MAX_OPEN_TICKETS=3;
+// No shop-level limit: customers can run multiple support, management,
+// report and order tickets simultaneously. Discord's actual channel/category
+// limits and moderation controls still apply.
+const MAX_OPEN_TICKETS=Infinity; // Backward compatible export for old integrations.
 function openForUser(guildId,userId,{includeOrders=false}={}){
     return list(guildId).filter(ticket=>ticket.userId===userId && !ticket.closedAt &&
       (includeOrders || ticket.type!=='order'));
 }
 function ticketLimit(guildId,userId){
     const open=openForUser(guildId,userId);
-    return{count:open.length,max:MAX_OPEN_TICKETS,remaining:Math.max(0,MAX_OPEN_TICKETS-open.length),
-      allowed:open.length<MAX_OPEN_TICKETS,open};
+    return{count:open.length,max:Infinity,remaining:Infinity,allowed:true,open};
 }
 
 function list(guildId) {
@@ -35,19 +36,10 @@ function create(guildId, channelId, data) {
     })[channelId];
 }
 
-// Atomic, synchronous final check after channel creation. Prevents two
-// simultaneous ticket forms bypassing the three-ticket cap.
+// Preserve the old API name for ticket creation callers, but remove the
+// cap: each opening is a separate tracked and persisted Discord channel.
 function createLimited(guildId,channelId,data){
-    if(data.type==='order')return create(guildId,channelId,data);
-    let created=null;
-    store.update(STORE,guildId,{},all=>{
-        const count=Object.values(all).filter(t=>t.userId===data.userId && !t.closedAt && t.type!=='order').length;
-        if(count>=MAX_OPEN_TICKETS)return all;
-        all[channelId]={channelId,createdAt:Date.now(),...data};
-        created=all[channelId];
-        return all;
-    });
-    return created;
+    return create(guildId,channelId,data);
 }
 
 function update(guildId, channelId, patch) {
