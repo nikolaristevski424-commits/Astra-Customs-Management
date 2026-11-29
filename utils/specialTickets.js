@@ -120,10 +120,11 @@ async function open(interaction,type){
         // detailed Components V2 card remains unpinged, private and editable.
         await channel.send({content:text.trim(),
             allowedMentions:{parse:[],users:[interaction.user.id],roles:pingIds}});
-        await channel.send(cards.ticket(cfg,{
+        const card=await channel.send(cards.ticket(cfg,{
             type,channelId:channel.id,userId:interaction.user.id,reason,
             reportedUser,evidence
         }));
+        if(card?.id)tickets.update(guildId,channel.id,{ticketCardMessageId:card.id});
     }catch(error){
         console.error('[specialTickets] Ticket created but introductory message failed '+channel.id,error);
         return interaction.editReply('Your ticket was created: <#'+channel.id+'>, but the bot could not post the introduction. Please notify management.');
