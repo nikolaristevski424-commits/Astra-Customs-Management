@@ -197,6 +197,58 @@ function directoryCard(cfg,available){
     details:shortItems(description,2800).slice(0,4),
     note:'Use /handbook designer, support, moderator, hr, manager, partnership, qc or executive for the role-specific operating guide.'});
 }
+// Practical, role-specific references. No assessment prerequisite.
+const WORKFLOW={
+ designer:[
+  'Intake: open the correct order channel and check the customer, service, order ID, references, quantity, requested deadline and quoted price. Confirm any unclear requirements before beginning.',
+  'Production: communicate delays early, protect source files and use previews or watermarks where appropriate. Never promise a revision, price change or delivery you cannot meet.',
+  'Quality and delivery: submit screenshots with /qc submit. Address requested corrections. Confirm payment through the authorized workflow and deliver the agreed files privately. Ask staff to update the order record if your role cannot.',
+  'Payment and records: use /tax for estimates, /order status or /order view for the correct ID, and /payout request for eligible earnings with the required payment evidence. Never confuse a generated payment link with a confirmed purchase.'
+ ],
+ support:[
+  'Intake: read the customer request, confirm their order ID and determine whether it belongs in support, a management ticket or a private user report. Keep access limited to the appropriate reviewers.',
+  'Resolution: use /ticket info and /ticket claim where authorized. Gather the missing facts, check the relevant order and give a realistic next step. Avoid duplicate answers and do not promise refunds or changes outside your authority.',
+  'Handoff: document the issue, steps already taken and remaining action. Escalate sensitive payment issues or complaints to the correct team. Do not copy confidential transcripts into general chat.',
+  'Closure: ensure the issue is resolved or follow the authorized closure process. Use /close-request when confirmation is needed; authorized staff can use /close and preserve transcripts.'
+ ],
+ moderator:[
+  'Review the rule that applies, preserve relevant message links and context, and distinguish a report from confirmed misconduct. Do not use another person’s account or permissions.',
+  'Keep reports private. Avoid arguments and retaliatory actions. Use only moderation tools your role has been granted and escalate threats, exploitation or sensitive incidents promptly.',
+  'If the complaint concerns a staff member, refer it to HR or management with the evidence. Do not use /infract or /promote without the appropriate HR authorization.',
+  'Document actions accurately, follow the server rules and offer the established escalation path when a member disputes a decision.'
+ ],
+ hr:[
+  'Before any staff decision, confirm identity, current role, the relevant rule, evidence and whether an independent reviewer is appropriate. Keep case discussions within authorized channels.',
+  'Use /logs for permitted history, /infract issue for supported infractions, and /infract void for justified corrections. Record clear reasons rather than personal opinions.',
+  'Use /promote issue only after approval and verify the target role and bot hierarchy. Review LOA dates and exemptions; never penalize an employee for approved leave.',
+  'Keep staff training scores separate from misconduct records. Refer financial, ownership and exceptional staffing decisions to the appropriate authority.'
+ ],
+ manager:[
+  'Review the ticket queue, open orders, pending reviews, assigned staff tasks and service availability. Prioritize overdue commitments and unresolved customer issues.',
+  'Verify the exact order ID before generating a payment link or changing a status. Confirm payment evidence and check authorization before refunds, game-pass release or financial approvals.',
+  'Assign staff tasks with a clear deliverable and deadline; review submissions independently. Use /staff dashboard and /staff roster to monitor recorded work and onboarding without treating metrics as proof of productivity.',
+  'Maintain customer privacy, investigate complaints fairly and escalate policy edits, sensitive financial decisions and senior-team matters to configured executives.'
+ ],
+ partnership:[
+  'Check that the community meets current partnership criteria, confirm the invite works and record the representatives accurately. Check for an existing partnership before publishing.',
+  'Communicate respectfully and do not spam or promise rewards, pings or advertising placements beyond current approval. Use the authorized partnership announcement process.',
+  'Keep your own outreach records and review /partnership-stats mine. Escalate disputed or terminated partnerships to management instead of silently duplicating announcements.',
+  'Paid advertising and ownership-only tools require the correct authorization. Verify any commission with management rather than treating a statistic as a payout.'
+ ],
+ qc:[
+  'Review the brief, reference images and expected output before inspecting the submitted work. Check spelling, layout, alignment, resolution, missing elements and service-specific requirements.',
+  'Use the QC post’s approved review controls. Explain specific corrections constructively and distinguish requested revisions from unrelated preferences.',
+  'Do not approve an uninspected design or waive requirements because of a personal relationship. Refer disagreements about the original scope or pricing to management.',
+  'Keep customer files private and ensure the designer has a clear next step. QC approval does not independently confirm payment or authorize a payout.'
+ ],
+ executive:[
+  'Review business health, customer escalations, payment evidence, open orders and staff workload. Preserve backups and never reveal credentials in Discord.',
+  'Review financial actions against recorded orders, eligible rates and verified payment evidence. Do not use training outcomes as automatic financial or disciplinary decisions.',
+  'Manage policy and handbook revisions through the executive-only editor. Use Academy draft question banks and publish separate assessment waves; keep answer keys and individual scores private.',
+  'Maintain clear escalation boundaries, preserve audit history and independently verify changes affecting ownership, security, money or staff permissions.'
+ ]
+};
+
 function guideCard(cfg,key,available,record={version:1,sections:{}}){
   const guide=GUIDE[key];
   if(!guide)throw Error('Unknown handbook');
@@ -206,7 +258,8 @@ function guideCard(cfg,key,available,record={version:1,sections:{}}){
     details:[
       '**01  /  GETTING STARTED**\n'+(record.sections.first||format(guide.first)),
       '**02  /  DAY-TO-DAY OPERATIONS**\n'+(record.sections.daily||format(guide.daily)),
-      '**03  /  COMMANDS FOR YOUR WORKFLOW**\n'+lines(guide.commands,available)
+      '**03  /  PRACTICAL WORKFLOW**\n'+(record.sections.workflow||format(WORKFLOW[key])),
+      '**04  /  COMMANDS FOR YOUR WORKFLOW**\n'+lines(guide.commands,available)
     ],
     note:(record.sections.note||guide.note)+'\n\n**Full command catalog:** /handbook directory  ·  **Terms:** https://astra-customs-terms.vercel.app/'+'\n\n**Acknowledge this version:** /handbook acknowledge team:'+key+' version:'+record.version+'\n**Staff resources:** /staff hub  ·  /staff tasks list'});
 }
@@ -228,7 +281,7 @@ module.exports={GUIDE,memberStatus,guideCard,directoryCard,paths,availablePaths,
     .addSubcommand(s=>s.setName('edit').setDescription('Executive-only: revise a handbook section or restore its default')
        .addStringOption(o=>o.setName('team').setDescription('Team handbook').setRequired(true).addChoices(...ops.ROLES.map(value=>({name:value,value}))))
        .addStringOption(o=>o.setName('section').setDescription('Section to revise').setRequired(true)
-          .addChoices({name:'Introduction',value:'intro'},{name:'Getting started',value:'first'},{name:'Daily operations',value:'daily'},{name:'Escalation and notes',value:'note'}))
+          .addChoices({name:'Introduction',value:'intro'},{name:'Getting started',value:'first'},{name:'Daily operations',value:'daily'},{name:'Practical workflow',value:'workflow'},{name:'Escalation and notes',value:'note'}))
        .addStringOption(o=>o.setName('text').setDescription('Replacement text; omit only when reset is true').setMaxLength(1600))
        .addBooleanOption(o=>o.setName('reset').setDescription('Restore this section to its built-in default'))),
   async execute(interaction){
