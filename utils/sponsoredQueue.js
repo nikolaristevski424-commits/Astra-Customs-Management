@@ -37,10 +37,35 @@ function captureChanges(s,before,after){
 }
 function paidBanner(){return process.env.PAID_AD_BANNER_URL||'https://raw.githubusercontent.com/nikolaristevski424-commits/Astra-Customs-Management/main/assets/banners/paid-ad-banner.webp';}
 function gap(ping){return (ping==='everyone'?5:3)*DAY;}
-function parseDate(value){
- const s=String(value||'').trim();
- if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})$/i.test(s))return null;
- const ms=Date.parse(s);return Number.isFinite(ms)?ms:null;
+const DATE_HELP='Use YYYY-MM-DD (e.g. 2026-12-10) or MM/DD/YYYY (e.g. 12/10/2026), optionally followed by a time like 3:30 PM. All plain dates use Central time; date-only bookings use noon. Leave blank or type auto for automatic scheduling.';
+const localClock=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+function calendarValid(y,m,d){
+ if(y<1970||y>9999||m<1||m>12||d<1||d>31)return false;
+ const dt=new Date(Date.UTC(y,m-1,d));return dt.getUTCFullYear()===y&&dt.getUTCMonth()===m-1&&dt.getUTCDate()===d;
+}
+function clockParts(ms){return Object.fromEntries(localClock.formatToParts(ms).filter(x=>x.type!=='literal').map(x=>[x.type,Number(x.value)]));}
+function localDate(y,m,d,h,min){
+ if(!calendarValid(y,m,d)||h<0||h>23||min<0||min>59)return null;
+ const wall=Date.UTC(y,m-1,d,h,min);
+ // Chicago is UTC-5 or UTC-6. Match the actual calendar rather than assuming
+ // the winter offset year-round. Reject nonexistent/ambiguous DST times.
+ const matches=[5,6].map(offset=>wall+offset*3600000).filter(ms=>{const p=clockParts(ms);return p.year===y&&p.month===m&&p.day===d&&p.hour===h&&p.minute===min;});
+ return matches.length===1?matches[0]:null;
+}
+function parseDate(value,now=Date.now()){
+ const s=String(value??'').trim();
+ if(!s||/^auto(?:matic)?$/i.test(s))return now;
+ const iso=s.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(?:Z|[+-]\d{2}:\d{2})$/i);
+ if(iso){
+  if(!calendarValid(+iso[1],+iso[2],+iso[3])||+iso[4]>23||+iso[5]>59||+(iso[6]||0)>59)return null;
+  const ms=Date.parse(s);return Number.isFinite(ms)?ms:null;
+ }
+ const match=s.match(/^(?:(\d{4})-(\d{1,2})-(\d{1,2})|(\d{1,2})\/(\d{1,2})\/(\d{4}))(?:[ T,]+(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?)?$/i);
+ if(!match)return null;
+ const y=+(match[1]||match[6]),m=+(match[2]||match[4]),d=+(match[3]||match[5]);
+ let h=match[7]===undefined?12:+match[7],min=+(match[8]||0);
+ if(match[9]){if(h<1||h>12)return null;h=h%12+(match[9].toUpperCase()==='PM'?12:0);}
+ return localDate(y,m,d,h,min);
 }
 const TIERS=[{name:'Standard',value:'standard'},{name:'Priority — 350 Robux',value:'priority'},{name:'Instant — 499 Robux',value:'instant'}];
 const tz=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit'});
@@ -288,4 +313,4 @@ function start(client){
  const run=async()=>{for(const id of client.guilds.cache.keys())try{await tickGuild(client,id);}catch(e){console.error('[sponsoredQueue]',e.message);}};
  run();const timer=setInterval(run,60000);timer.unref?.();
 }
-module.exports={state,schedule,gap,estimate,calculatorPayload,ticketFor,upgrade,captureChanges,queueNoticePayload,TIERS,localDay,nextDay,paidBanner,parseDate,add,change,cancel,markPosted,recordPanel,panelPayload,refresh,notifyPositions,tickGuild,start};
+module.exports={state,schedule,gap,DATE_HELP,estimate,calculatorPayload,ticketFor,upgrade,captureChanges,queueNoticePayload,TIERS,localDay,nextDay,paidBanner,parseDate,add,change,cancel,markPosted,recordPanel,panelPayload,refresh,notifyPositions,tickGuild,start};
