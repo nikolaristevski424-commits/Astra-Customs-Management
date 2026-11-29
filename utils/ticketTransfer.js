@@ -1,0 +1,76 @@
+const {ChannelType,OverwriteType,PermissionsBitField}=require('discord.js');
+const tickets=require('./tickets');
+const special=require('./specialTickets');
+const recovery=require('./ticketRecovery');
+const cards=require('./ticketCards');
+const queue=require('./sponsoredQueue');
+const perms=require('./permissions');
+const {isOwner}=require('./ownership');
+const SUPPORT_ROLE='1497415634915561603';
+const TYPES={support:'General Support',management:'Management',marketplace:'Marketplace',report:'Report a User'};
+const transferring=new Set();
+function route(guild,cfg,type){
+ if(type==='support')return {parent:cfg.ticketCategoryId,prefix:'ticket',roles:[SUPPORT_ROLE].filter(id=>guild.roles.cache.has(id)),transcriptChannelId:cfg.transcriptChannelId||null};
+ const definition=special.routing(type);
+ if(!definition)return null;
+ return {parent:special.CATEGORY_ID,prefix:definition.prefix,roles:special.authorizedRoles(guild,cfg,type),transcriptChannelId:definition.transcriptChannelId};
+}
+function authorized(i,cfg,ticket){
+ if(isOwner(i)||perms.isManager(i.member,cfg))return true;
+ if(ticket.type==='support')return perms.isTicketStaff(i.member,cfg)||(ticket.staffRoleIds||[]).some(id=>i.member.roles.cache.has(id));
+ return (ticket.staffRoleIds||[]).some(id=>i.member.roles.cache.has(id));
+}
+function validate(ticket,target,bookings=[]){
+ if(!ticket||ticket.closedAt||ticket.closingAt)return 'Only active, open tickets can be transferred.';
+ if(ticket.orderId||ticket.type==='order')return 'Order tickets must remain linked to their order and cannot be transferred.';
+ if(!Object.hasOwn(TYPES,ticket.type)||!Object.hasOwn(TYPES,target))return 'Unknown ticket department.';
+ if(ticket.type===target)return 'This ticket is already in '+TYPES[target]+'.';
+ if(ticket.type==='report')return 'Confidential report tickets cannot be transferred to another department.';
+ if(ticket.type!=='support'&&target==='support')return 'Private ticket history cannot be exposed to General Support. Open a new support ticket instead.';
+ if(ticket.type==='marketplace'&&bookings.some(x=>['queued','posting','review'].includes(x.status)&&(x.ticketId===ticket.channelId||(!x.ticketId&&x.buyerId===ticket.userId))))return 'This ticket has a pending sponsorship. Keep it in Marketplace until the booking is resolved.';
+ return null;
+}
+function overwrites(guild,botId,ticket,dest){
+ const F=PermissionsBitField.Flags,allow=[F.ViewChannel,F.SendMessages,F.ReadMessageHistory];
+ const entries=[
+  {id:guild.roles.everyone.id,type:OverwriteType.Role,deny:[F.ViewChannel]},
+  {id:ticket.userId,type:OverwriteType.Member,allow:ticket.locked?[F.ViewChannel,F.ReadMessageHistory]:allow,...(ticket.locked?{deny:[F.SendMessages]}:{})},
+  ...dest.roles.map(id=>({id,type:OverwriteType.Role,allow})),
+ ];
+ for(const id of new Set([special.FOUNDER_ID,botId]))if(id&&id!==ticket.userId)entries.push({id,type:OverwriteType.Member,allow});
+ return entries;
+}
+async function transfer(i,cfg,target,reason){
+ const guildId=i.guildId,channel=i.channel,key=guildId+':'+channel.id;
+ if(transferring.has(key))throw Error('Another transfer is in progress.');
+ transferring.add(key);
+ try{
+  const ticket=tickets.get(guildId,channel.id);
+  const problem=validate(ticket,target,queue.state(guildId).items);
+  if(problem)throw Error(problem);
+  if(!authorized(i,cfg,ticket))throw Error('Only authorized ticket reviewers or management may transfer this ticket.');
+  const dest=route(i.guild,cfg,target);
+  if(!dest?.parent||!dest.roles.length)throw Error('Destination category or reviewer roles are not configured. Ticket unchanged.');
+  const parent=await i.guild.channels.fetch(dest.parent);
+  if(parent?.type!==ChannelType.GuildCategory||parent.guildId!==guildId)throw Error('Destination category is unavailable. Ticket unchanged.');
+  const opener=await i.client.users.fetch(ticket.userId).catch(()=>null);
+  const suffix=String(opener?.username||ticket.userId).toLowerCase().replace(/[^a-z0-9-]/g,'-').slice(0,65)||ticket.userId;
+  const name=dest.prefix+'-'+suffix;
+  const source=ticket.type;
+  const audit={from:source,to:target,by:i.user.id,at:Date.now(),reason:String(reason||'Routed to the correct department').slice(0,500),previousAssignee:ticket.claimedBy||null};
+  const latest=tickets.get(guildId,channel.id);
+  const changed=validate(latest,target,queue.state(guildId).items);
+  if(changed||latest.type!==source)throw Error(changed||'Ticket department changed during transfer.');
+  // Single Discord channel edit; never inherit the destination category's
+  // permissions or preserve unrelated role/member grants from the old team.
+  await channel.edit({name,parent:dest.parent,topic:recovery.topicFor({type:target,userId:ticket.userId}),permissionOverwrites:overwrites(i.guild,i.client.user.id,latest,dest),reason:'Astra ticket transfer '+source+' -> '+target+' by '+i.user.id});
+  const updated=tickets.update(guildId,channel.id,{type:target,staffRoleIds:dest.roles,transcriptChannelId:dest.transcriptChannelId,claimedBy:null,claimedAt:null,customName:null,transferHistory:[...(latest.transferHistory||[]),audit]});
+  let notified=true;
+  try{
+   await channel.send({content:'<@'+updated.userId+'> Your ticket has been transferred to **'+TYPES[target]+'**. '+dest.roles.map(id=>'<@&'+id+'>').join(' '),allowedMentions:{parse:[],users:[updated.userId],roles:dest.roles}});
+   await channel.send(cards.ticket(cfg,{...updated,reason:(updated.reason||'Original request')+'\n\nTransferred from '+TYPES[source]+': '+audit.reason}));
+  }catch(e){notified=false;console.warn('[ticketTransfer] Transfer saved but notification failed:',e.message);}
+  return {updated,notified,source,target};
+ }finally{transferring.delete(key);}
+}
+module.exports={TYPES,route,authorized,validate,overwrites,transfer};
