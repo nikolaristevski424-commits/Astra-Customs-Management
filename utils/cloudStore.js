@@ -4,7 +4,11 @@
 const fs=require('fs');
 const path=require('path');
 const TABLE='astra_store_snapshots';
-const HTTP_TIMEOUT_MS=12_000;
+const HTTP_TIMEOUT_MS=30_000;
+const RETRY_DELAY_MS=30_000;
+const latest=new Map();
+const failures=new Map();
+let retryTimer=null;
 const MAX_ATTEMPTS=4;
 const BASE_DELAY_MS=500;
 let queue=Promise.resolve();
@@ -53,10 +57,10 @@ async function request(method,query='',data=undefined){
                 if(![408,429,500,502,503,504].includes(response.status))throw Object.assign(err,{permanent:true});
                 last=err;
             }else{
-                return method==='GET'?response.json():null;
+                return method==='GET'?await response.json():null;
             }
         }catch(error){
-            last=error;
+            last=controller.signal.aborted?new Error('Supabase '+method+' timed out after '+HTTP_TIMEOUT_MS+'ms (attempt '+attempt+'/'+MAX_ATTEMPTS+')'):error;
             if(error.permanent)throw error;
         }finally{clearTimeout(timeout);}
         if(attempt<MAX_ATTEMPTS)await delay(BASE_DELAY_MS*(2**(attempt-1)));
@@ -140,27 +144,61 @@ async function bootstrap(dir){
     console.log('[cloudStore] Cloud storage ready: '+data.length+' restored snapshots; '+uploaded+' local stores uploaded.');
     return{enabled:true,remote:data.length,uploaded};
 }
-function enqueue(name,payload,dir,token){
-    if(!enabled())return;
-    if(!ready)throw Error('Cloud storage not bootstrapped; refusing unsynced writes');
-    const snapshot=structuredClone(payload);
+function scheduleRetry(){
+    if(retryTimer||![...failures.values()].some(f=>!f.permanent))return;
+    retryTimer=setTimeout(()=>{
+        retryTimer=null;
+        for(const [name,failure] of failures){
+            const entry=latest.get(name);
+            if(entry&&!entry.active&&!failure.permanent)submit(name,entry);
+        }
+    },RETRY_DELAY_MS);
+    retryTimer.unref?.();
+}
+function refreshHealth(){
+    healthy=failures.size===0;
+    lastError=healthy?null:[...failures.entries()].map(([name,f])=>name+': '+f.message).join('; ');
+}
+function submit(name,entry){
+    entry.active=true;
     pending++;
     queue=queue.catch(()=>{}).then(async()=>{
         try{
-            await request('POST','?on_conflict=store_name',[{store_name:name,payload:snapshot}]);
-            queued++;healthy=true;lastError=null;
-            if(dir&&token)clearDirty(dir,name,token);
+            if(latest.get(name)!==entry)return;
+            await request('POST','?on_conflict=store_name',[{store_name:name,payload:entry.snapshot}]);
+            queued++;
+            if(entry.dir&&entry.token)clearDirty(entry.dir,name,entry.token);
+            if(latest.get(name)===entry){
+                latest.delete(name);
+                if(failures.delete(name))console.log('[cloudStore] Recovered sync for '+name);
+            }
         }catch(error){
-            healthy=false;lastError=String(error.message||error);
-            // The local file still exists, but it MUST NOT be treated as synced.
-            console.error('[cloudStore] Failed to sync '+name+' to Supabase: '+lastError);
-            throw error;
-        }finally{pending--;}
+            if(latest.get(name)===entry){
+                const message=String(error.message||error);
+                const previous=failures.get(name);
+                failures.set(name,{message,permanent:!!error.permanent});
+                if(!previous||previous.message!==message)
+                    console.error('[cloudStore] Failed to sync '+name+' to Supabase: '+message+(error.permanent?' (configuration or request error; local data retained)':' (local data retained; automatic retry scheduled)'));
+            }
+        }finally{
+            entry.active=false;
+            pending--;
+            refreshHealth();
+            scheduleRetry();
+        }
     });
-    // Never emit an unhandled rejection. A failed flush will be retried from
-    // local disk at the next startup. Dashboard diagnostics show unhealthy.
     queue.catch(()=>{});
 }
-async function flush(){await queue;}
-function status(){return{enabled:enabled(),ready,healthy,pending,queued,lastError};}
+function enqueue(name,payload,dir,token){
+    if(!enabled())return;
+    if(!ready)throw Error('Cloud storage not bootstrapped; refusing unsynced writes');
+    const entry={snapshot:structuredClone(payload),dir,token,active:false};
+    latest.set(name,entry);
+    submit(name,entry);
+}
+async function flush(){
+    await queue;
+    if(failures.size)throw Error(lastError||'Cloud sync has unresolved writes');
+}
+function status(){return{enabled:enabled(),ready,healthy,pending,queued,lastError,unsynced:latest.size,failedStores:[...failures.keys()]};}
 module.exports={enabled,bootstrap,stage,enqueue,flush,status,settings};
