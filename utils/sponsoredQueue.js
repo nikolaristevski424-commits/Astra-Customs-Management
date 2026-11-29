@@ -69,6 +69,9 @@ async function notifyPositions(client,guildId){
   await notify(client,guildId,x,x.status==='posted'?'Your Astra Customs sponsorship #'+x.id+' has been posted: '+x.url:x.status==='cancelled'?'Your Astra Customs sponsorship #'+x.id+' was removed from the queue. Contact ownership with questions.':'Your Astra Customs sponsorship #'+x.id+' is awaiting delivery verification. Ownership will review it before continuing.','status:'+x.status);
  }
 }
+function markPosted(guildId,id,sent){
+ mutate(guildId,v=>{const entry=v.items.find(y=>y.id===id);Object.assign(entry,{status:'posted',postedAt:Date.now(),url:sent.url,messageId:sent.id,channelId:sent.channelId});v.lastPostedAt=entry.postedAt;v.lastPing=entry.pingType;return v;});
+}
 function pingFor(x){
  if(x.pingType==='everyone'||x.pingType==='here')return {content:'@'+x.pingType,allowedMentions:{parse:['everyone']}};
  if(x.pingType==='role')return {content:'<@&'+x.pingRoleId+'>',allowedMentions:{parse:[],roles:[x.pingRoleId]}};
@@ -81,7 +84,7 @@ async function tickGuild(client,guildId){
  // An interrupted send may already have been delivered: never blindly repost.
  for(const x of s.items.filter(x=>x.status==='posting'))change(guildId,x.id,{status:'review',error:'Interrupted publication; verify Discord before retrying.'});
  const entries=schedule(state(guildId)),x=entries[0];
- if(x&&x.status==='queued'&&x.due<=Date.now()){
+ if(x&&x.status==='queued'&&!entries.some(y=>y.status==='review'||y.status==='posting')&&x.due<=Date.now()){
   const cfg=config.getConfig(guildId);
   const channelId=x.kind==='ad'?(process.env.PAID_AD_CHANNEL_ID||partner.PARTNER_CHANNEL_ID):cfg.giveawayChannelId;
   let channel;
@@ -89,7 +92,7 @@ async function tickGuild(client,guildId){
   if(channel?.guildId===guildId&&channel.send){
    const permissions=channel.permissionsFor?.(client.user.id);
    const canPost=!permissions||(permissions.has('SendMessages')&&permissions.has('EmbedLinks')&&(!['everyone','here'].includes(x.pingType)||permissions.has('MentionEveryone')));
-   if(canPost){
+   if(canPost&&state(guildId).items.find(y=>y.id===x.id)?.status==='queued'&&!state(guildId).items.some(y=>['review','posting'].includes(y.status))){
     change(guildId,x.id,{status:'posting',attemptAt:Date.now()});
     let giveaway=null;
     try{
@@ -106,7 +109,7 @@ async function tickGuild(client,guildId){
      }
      const sent=await channel.send(withFooter(payload,cfg));
      // Record successful delivery before ancillary giveaway bookkeeping.
-     mutate(guildId,v=>{const entry=v.items.find(y=>y.id===x.id);Object.assign(entry,{status:'posted',postedAt:Date.now(),url:sent.url,messageId:sent.id,channelId:sent.channelId});v.lastPostedAt=entry.postedAt;v.lastPing=x.pingType;return v;});
+     markPosted(guildId,x.id,sent);
      if(giveaway)giveaways.attachMessage(guildId,giveaway.id,sent.id,sent.channelId);
     }catch(e){const current=state(guildId).items.find(y=>y.id===x.id);if(current?.status!=='posted')change(guildId,x.id,{status:'review',error:String(e.message).slice(0,300)});console.error('[sponsoredQueue] publication needs review:',e.message);}
    }else console.warn('[sponsoredQueue] Missing post permissions in '+channelId);
@@ -120,4 +123,4 @@ function start(client){
  const run=async()=>{for(const id of client.guilds.cache.keys())try{await tickGuild(client,id);}catch(e){console.error('[sponsoredQueue]',e.message);}};
  run();const timer=setInterval(run,60000);timer.unref?.();
 }
-module.exports={state,schedule,gap,parseDate,add,change,cancel,recordPanel,panelPayload,refresh,notifyPositions,tickGuild,start};
+module.exports={state,schedule,gap,parseDate,add,change,cancel,markPosted,recordPanel,panelPayload,refresh,notifyPositions,tickGuild,start};
