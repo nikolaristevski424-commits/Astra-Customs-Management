@@ -29,7 +29,7 @@ function checkedText(value,max=1000){
 function handbook(guild,role){requireRole(role);return read(guild).handbooks[role]||{version:1,sections:{}};}
 function editHandbook(guild,role,section,text,actor){
   requireRole(role);
-  if(!['intro','first','daily','note'].includes(section))throw Error('Unknown handbook section.');
+  if(!['intro','first','daily','workflow','note'].includes(section))throw Error('Unknown handbook section.');
   return mutate(guild,s=>{
     const current=s.handbooks[role]||{version:1,sections:{}};
     const sections={...current.sections};
