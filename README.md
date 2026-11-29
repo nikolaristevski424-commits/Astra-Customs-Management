@@ -1,3 +1,9 @@
+## Astra Handbook Library — expanded reference guides
+
+Run `/handbook` and choose an authorized department. Each of the eight guides contains nine chapters: overview, getting started, daily operations, practical workflows, detailed operating standards, realistic scenarios, operational checklists, a live command reference and escalation policies. Next/Previous navigate every page across chapter boundaries; the chapter dropdown jumps to its first page. Both overall and chapter page numbers are displayed. Pages preserve long content without truncation. The private command directory remains available from the library.
+
+Configured executives and ownership may edit chapters using the in-guide editor. Existing overrides take precedence over expanded defaults; blank editor text restores the built-in chapter. Up to 4,000 characters per custom chapter are supported, split into safe reading pages. Existing acknowledgements, assessment records and shop data are retained. Handbook guidance does not establish new prices, punishments or permission grants. Academy remains separate.
+
 ## Astra Academy — assessment waves and independent handbooks
 
 The staff shift system has been removed. Existing historical shift records remain in storage, but are no longer shown or used. Tasks, onboarding, staff profiles, ticket and order workflows remain available.
@@ -38,7 +44,7 @@ remain private where appropriate.
 `designer`, `support`, `moderator`, `hr`, `manager`,
 `partnership`, `qc`, and `executive`. Each covers first-shift
 checks, daily responsibilities, relevant commands and escalation rules.
-`/handbook directory` shows all currently installed slash commands
+the command directory in `/handbook` shows all currently installed slash commands
 to authorized team members. Public users can use `/help`.
 
 **Designer workflow:** A member of Design Team role

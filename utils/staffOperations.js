@@ -29,11 +29,11 @@ function checkedText(value,max=1000){
 function handbook(guild,role){requireRole(role);return read(guild).handbooks[role]||{version:1,sections:{}};}
 function editHandbook(guild,role,section,text,actor){
   requireRole(role);
-  if(!['intro','first','daily','workflow','note'].includes(section))throw Error('Unknown handbook section.');
+  if(!['intro','first','daily','workflow','standards','scenarios','checklist','note'].includes(section))throw Error('Unknown handbook section.');
   return mutate(guild,s=>{
     const current=s.handbooks[role]||{version:1,sections:{}};
     const sections={...current.sections};
-    if(text===null)delete sections[section];else sections[section]=checkedText(text,1600);
+    if(text===null)delete sections[section];else sections[section]=checkedText(text,4000);
     const result={version:current.version+1,sections,updatedBy:actor,updatedAt:Date.now()};
     s.handbooks[role]=result;audit(s,actor,'handbook.updated',{role,section,version:result.version});
     return result;
