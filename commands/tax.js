@@ -14,13 +14,13 @@ function taxCard(cfg,amount){
         bannerKey:'order',
         intro:'Compare the price customers pay with what you receive after a typical **30% Roblox marketplace fee**.',
         details:[
-            '**01  /  YOU WANT TO RECEIVE**\\n'+
+            '**01  /  YOU WANT TO RECEIVE**\n'+
             '**'+robux(amount)+'** after tax → charge **'+robux(price)+'** to receive at least that amount.',
-            '**02  /  CUSTOMER PAYS**\\n'+
+            '**02  /  CUSTOMER PAYS**\n'+
             'Customer pays **'+robux(amount)+'** → you receive **'+robux(received)+
             '** after an estimated **'+robux(fee)+'** marketplace fee.'
         ],
-        note:'**For accurate quotes**  Always confirm the applicable Roblox fee, rounding and payment method before taking payment.\\n'+
+        note:'**For accurate quotes**  Always confirm the applicable Roblox fee, rounding and payment method before taking payment.\n'+
              '**Need an order?** Use the order panel.  ·  **Terms:** https://astra-customs-terms.vercel.app/',
         accentColor:COLORS.primary
     });
