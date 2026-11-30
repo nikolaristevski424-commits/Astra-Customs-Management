@@ -69,6 +69,25 @@ function payload(cfg,r,ping=[]){
  if(ping.length){card.components.unshift(new TextDisplayBuilder().setContent(ping.map(id=>'<@&'+id+'>').join(' ')));card.allowedMentions={parse:[],roles:ping,users:[]};}
  return card;
 }
+const SUGGESTION_COOLDOWN=5*60*60*1000;
+function nextSubmissionAt(guildId,userId,kind,now=Date.now()){
+ let next=0;
+ for(const item of state(guildId).items){
+  if(item.userId!==userId||item.kind!==kind)continue;
+  // A failed Discord response may still have created a thread or sent pings.
+  // Count every accepted submission attempt, not just successful publications.
+  const at=Number(item.createdAt);
+  if(Number.isFinite(at))next=Math.max(next,at+SUGGESTION_COOLDOWN);
+ }
+ return next>now?next:0;
+}
+function reserveSubmission(guildId,data,now=Date.now()){
+ const next=nextSubmissionAt(guildId,data.userId,data.kind,now);
+ if(next)return {next};
+ // Both the check and durable reservation run synchronously before any
+ // Discord fetch or send, preventing simultaneous submissions from bypassing it.
+ return {record:create(guildId,{...data,createdAt:now})};
+}
 async function submit(i,kind){
  await i.deferReply({flags:MessageFlags.Ephemeral});
  const cfg=config.getConfig(i.guildId);
@@ -76,7 +95,9 @@ async function submit(i,kind){
  if(!title||!details)return i.editReply('Please provide a title and details.');
  const category=kind==='package'?i.options.getString('category',true):null;
  if(kind==='package'&&!Object.hasOwn(CATEGORY_ROLES,category))return i.editReply('Choose a valid package category.');
- const r=create(i.guildId,{kind,title,details,userId:i.user.id,...(category?{category}:{})});
+ const reservation=reserveSubmission(i.guildId,{kind,title,details,userId:i.user.id,...(category?{category}:{})});
+ if(reservation.next)return i.editReply('You can submit one '+(kind==='package'?'package':'general')+' suggestion every 5 hours. Your next submission is available <t:'+Math.ceil(reservation.next/1000)+':R> (<t:'+Math.ceil(reservation.next/1000)+':f>).');
+ const r=reservation.record;
  try{
   const channel=await routing.destination(i.client,i.guildId,DEST[kind]);
   const ping=notificationRoles(i.guild,kind,category);
@@ -130,4 +151,4 @@ async function refresh(i){
   }catch(e){return i.editReply('Could not refresh the original suggestion card: '+e.message);}
  });
 }
-module.exports={DEST,MANAGEMENT,NAME,state,options,create,update,payload,submit,decide,canManage,totals,castVote,refresh,packageOptions,notificationRoles,PACKAGE_STAFF,CATEGORY_ROLES};
+module.exports={DEST,MANAGEMENT,NAME,state,options,create,update,payload,submit,decide,canManage,totals,castVote,refresh,packageOptions,notificationRoles,PACKAGE_STAFF,CATEGORY_ROLES,SUGGESTION_COOLDOWN,nextSubmissionAt,reserveSubmission};
