@@ -281,41 +281,29 @@ async function handleButton(interaction) {
         return;
     }
 
-    // ---- Bundle approve/deny ----
-    if (customId.startsWith('bundle_approve_') || customId.startsWith('bundle_deny_')) {
-        if (!perms.isManager(interaction.member, cfg)) return interaction.reply({ content: 'You do not have permission to do that.', ephemeral: true });
-
-        const id = customId.split('_').pop();
-        const record = bundlesUtil.find(guildId, id);
-        if (!record) return interaction.reply({ content: 'That bundle request no longer exists.', ephemeral: true });
-
-        const approve = customId.startsWith('bundle_approve_');
-        if(record.status!=='Pending')return interaction.reply({content:'This bundle was already reviewed.',flags:MessageFlags.Ephemeral});
-        const updated = bundlesUtil.updateStatus(guildId, id, approve ? 'Approved' : 'Denied',{decidedBy:interaction.user.id,decidedAt:Date.now()});
-
-        const embed = bundleCmd.buildEmbed(cfg, updated);
-        const buttons = bundleCmd.buildButtons(updated);
-        await interaction.update(withFooter({ embeds: [embed], components: buttons.length ? [new ActionRowBuilder().addComponents(buttons)] : [] }));
-
-        return;
-    }
-
-    // ---- Package approve/deny ----
-    if (customId.startsWith('package_approve_') || customId.startsWith('package_deny_')) {
-        if (!perms.isManager(interaction.member, cfg)) return interaction.reply({ content: 'You do not have permission to do that.', ephemeral: true });
-
-        const id = customId.split('_').pop();
-        const pkg = packagesUtil.find(guildId, id);
-        if (!pkg) return interaction.reply({ content: 'That package no longer exists.', ephemeral: true });
-
-        const approve = customId.startsWith('package_approve_');
-        if(pkg.status!=='pending')return interaction.reply({content:'This package was already reviewed.',flags:MessageFlags.Ephemeral});
-        const updated = packagesUtil.updateStatus(guildId, id, approve ? 'approved' : 'denied', { decidedBy: interaction.user.id,decidedAt:Date.now() });
-
-        const container = packageCmd.buildPackageContainer(cfg, updated);
-        const buttons = packageCmd.buildReviewButtons(updated);
-        await interaction.update(withFooter({ components: buttons.length ? [container, new ActionRowBuilder().addComponents(buttons)] : [container] }));
-        return;
+    // ---- Catalog review and suggestions ----
+    if(customId.startsWith('feedback_'))return require('../utils/feedback').decide(interaction,cfg);
+    if (/^(bundle|package)_(approve|deny)_\d+$/.test(customId)) {
+        if (!perms.isManager(interaction.member, cfg)&&!isOwner(interaction)) return interaction.reply({content:'Only management can review catalog requests.',flags:64});
+        const [kind,action,id]=customId.split('_'),bundle=kind==='bundle',db=bundle?bundlesUtil:packagesUtil;
+        const r=db.find(guildId,id),pending=bundle?'Pending':'pending';
+        if(!r||r.status!==pending)return interaction.reply({content:'This request is no longer pending.',flags:64});
+        if(r.reviewThreadId&&r.reviewThreadId!==interaction.channelId)return interaction.reply({content:'Use the original review thread.',flags:64});
+        if(r.publishState==='publishing'||r.publishState==='review')return interaction.reply({content:'Publication is in progress or requires verification. Check the catalog before making another decision.',flags:64});
+        await interaction.deferReply({flags:64});
+        try{
+            let updated;
+            if(action==='approve')updated=await require('../utils/catalogRouting').approve(interaction,cfg,kind,id);
+            else {
+                const latest=db.find(guildId,id);
+                if(latest.status!==pending||latest.publishState)throw Error('Another decision or publication is in progress.');
+                updated=db.updateStatus(guildId,id,bundle?'Denied':'denied',{decidedBy:interaction.user.id,decidedAt:Date.now()});
+            }
+            const payload=bundle?bundleCmd.buildCard(cfg,updated):{flags:MessageFlags.IsComponentsV2,components:[packageCmd.buildPackageContainer(cfg,updated)],allowedMentions:{parse:[]}};
+            try{await interaction.message.edit(editV2(payload,interaction.message,cfg));}
+            catch(error){return interaction.editReply('Decision saved'+(updated.catalogThreadId?' and published in <#'+updated.catalogThreadId+'>':'')+', but the review card could not be edited: '+error.message);}
+            return interaction.editReply(action==='approve'?'Approved and published in <#'+updated.catalogThreadId+'>.':'Request denied.');
+        }catch(error){return interaction.editReply('Decision not completed: '+error.message);}
     }
 
     // ---- Package: executive-only price edit (opens a modal) ----
