@@ -300,7 +300,7 @@ async function handleButton(interaction) {
                 updated=db.updateStatus(guildId,id,bundle?'Denied':'denied',{decidedBy:interaction.user.id,decidedAt:Date.now()});
             }
             const payload=bundle?bundleCmd.buildCard(cfg,updated):{flags:MessageFlags.IsComponentsV2,components:[packageCmd.buildPackageContainer(cfg,updated)],allowedMentions:{parse:[]}};
-            try{await interaction.message.edit(editV2(payload,interaction.message,cfg));}
+            try{const files=require('../utils/respond').collectAttachmentFiles(payload.components);await interaction.message.edit(editV2({...payload,...(files.length?{files}: {})},interaction.message,cfg));}
             catch(error){return interaction.editReply('Decision saved'+(updated.catalogThreadId?' and published in <#'+updated.catalogThreadId+'>':'')+', but the review card could not be edited: '+error.message);}
             return interaction.editReply(action==='approve'?'Approved and published in <#'+updated.catalogThreadId+'>.':'Request denied.');
         }catch(error){return interaction.editReply('Decision not completed: '+error.message);}
