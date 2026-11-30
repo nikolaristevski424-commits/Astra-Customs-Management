@@ -17,6 +17,7 @@ const config = require('../utils/config');
 const perms = require('../utils/permissions');
 const { isExecutive } = require('../utils/env');
 const packages = require('../utils/packages');
+const routing=require('../utils/catalogRouting');
 const delivery=require('../utils/packageDelivery');
 const { addPanelBanner, parseColor } = require('../utils/embeds');
 const { createCatalogThread } = require('../utils/catalogThreads');
@@ -31,11 +32,13 @@ function addLongText(container, content) {
 
 function buildPackageContainer(cfg, pkg, { includePrivate = false } = {}) {
     const container = new ContainerBuilder().setAccentColor(pkg.status==='approved'?0x2caa80:pkg.status==='denied'?0xe05252:parseColor(cfg.accentColor));
-    addPanelBanner(container, cfg, 'marketplace');
+    addPanelBanner(container, cfg, 'bundle');
     addLongText(container,[
                 `## ${pkg.name}`,
                 `**Price:** R$${pkg.price}`,
                 `**Created by:** <@${pkg.createdBy}>`,
+                `**Category:** ${routing.CATEGORIES[routing.category(pkg)]?.name||'Not selected'}`,
+                ...(pkg.catalogThreadId?[`**Catalog listing:** <#${pkg.catalogThreadId}>`]:[]),
                 `**Status:** ${pkg.status==='approved'?'✅ Approved':pkg.status==='denied'?'❌ Denied':pkg.status==='pending'?'🟠 Pending review':pkg.status}`,
                 ...(pkg.decidedBy?[`**Reviewed by:** <@${pkg.decidedBy}>`]:[]),
                 '',
@@ -76,7 +79,8 @@ module.exports = {
                 .setDescription('Create a new package (saved as a draft until you /package request it)')
                 .addStringOption((o) => o.setName('name').setDescription('Package name').setRequired(true))
                 .addIntegerOption((o) => o.setName('price').setDescription('Price in Robux').setRequired(true).setMinValue(0))
-                .addStringOption((o) => o.setName('description').setDescription('What\'s included').setRequired(true))
+                .addStringOption((o) => o.setName('description').setDescription('What\'s included').setRequired(true).setMaxLength(1400))
+                .addStringOption(o=>o.setName('category').setDescription('Catalog department').addChoices(...routing.choices).setRequired(true))
                 .addAttachmentOption((o) => o.setName('image1').setDescription('Photo 1'))
                 .addAttachmentOption((o) => o.setName('image2').setDescription('Photo 2'))
                 .addAttachmentOption((o) => o.setName('image3').setDescription('Photo 3'))
@@ -95,6 +99,7 @@ module.exports = {
                 .setName('request')
                 .setDescription('Submit one of your draft packages for approval')
                 .addIntegerOption((o) => o.setName('package_id').setDescription('Package ID from /package list').setRequired(true).setAutocomplete(true))
+                .addStringOption(o=>o.setName('category').setDescription('Catalog department (for older drafts)').addChoices(...routing.choices))
                 .addStringOption((o)=>o.setName('text').setDescription('Private text or codes to deliver (optional)').setMaxLength(4000))
                 .addStringOption((o)=>o.setName('links').setDescription('Private HTTPS links to deliver (optional)').setMaxLength(1700))
                 .addAttachmentOption((o)=>o.setName('file').setDescription('Optional additional delivery file'))
@@ -115,13 +120,15 @@ module.exports = {
                 )
         )
         .addSubcommand((sub) => sub.setName('view').setDescription('View one package in full').addIntegerOption((o) => o.setName('package_id').setDescription('Package ID').setRequired(true).setAutocomplete(true)))
-        .addSubcommand((sub) => sub.setName('collect').setDescription('Pickup instructions for a purchased package')),
+        .addSubcommand((sub) => sub.setName('collect').setDescription('Pickup instructions for a purchased package'))
+        .addSubcommand(s=>s.setName('category').setDescription('Set category for an existing pending package').addIntegerOption(o=>o.setName('id').setDescription('Package ID').setRequired(true)).addStringOption(o=>o.setName('category').setDescription('Catalog department').addChoices(...routing.choices).setRequired(true)))
+        .addSubcommand(s=>require('../utils/feedback').options(s.setName('suggest').setDescription('Recommend a new shop package'))),
 
     async autocomplete(interaction) {
         const guildId = interaction.guildId;
         const cfg = config.getConfig(guildId);
-        const focused = interaction.options.getFocused().toLowerCase();
-        const staffView = perms.isStaff(interaction.member, cfg);
+        const focused = String(interaction.options.getFocused()).toLowerCase();
+        const staffView = routing.canCreate(interaction,cfg);
         const all = packages.list(guildId).filter((p) => staffView || p.status === 'approved');
         const filtered = all.filter((p) => p.name.toLowerCase().includes(focused) || `${p.id}`.includes(focused)).slice(0, 25);
         await interaction.respond(filtered.map((p) => ({ name: `#${p.id} ${p.name} (${p.status}, R$${p.price})`, value: p.id })));
@@ -132,6 +139,13 @@ module.exports = {
         const cfg = config.getConfig(guildId);
         const sub = interaction.options.getSubcommand();
 
+        if(sub==='suggest')return require('../utils/feedback').submit(interaction,'package');
+        if(sub==='category'){
+          if(!perms.isManager(interaction.member,cfg))return interaction.reply({content:'Only managers can change a review category.',flags:64});
+          const id=interaction.options.getInteger('id'),p=packages.find(guildId,id);
+          if(!p||p.status!=='pending'||p.publishState)return interaction.reply({content:'Choose a pending package that has not begun publication.',flags:64});
+          packages.updateStatus(guildId,id,'pending',{category:interaction.options.getString('category')});return interaction.reply({content:'Category updated. Approve from the original review thread.',flags:64});
+        }
         if (sub === 'collect') {
             if (!cfg.packageCollectorId) {
                 return interaction.reply({
@@ -147,7 +161,7 @@ module.exports = {
         }
 
         if (sub === 'create') {
-            if (!perms.isStaff(interaction.member, cfg)) {
+            if (!routing.canCreate(interaction,cfg)) {
                 return interaction.reply({ content: 'You do not have permission to create packages.', ephemeral: true });
             }
             const name = interaction.options.getString('name', true);
@@ -168,7 +182,7 @@ module.exports = {
                 deliveryText=delivery.normalizeText(interaction.options.getString('text'));
             }catch(error){return interaction.reply({content:error.message,flags:MessageFlags.Ephemeral});}
             const pkg = packages.create(guildId, { name, price, description, images, files,
-                deliveryText,deliveryLinks,createdBy: interaction.user.id });
+                deliveryText,deliveryLinks,category:interaction.options.getString('category'),createdBy: interaction.user.id });
             return interaction.reply({
                 content: `Package \`#${pkg.id}\` **${name}** saved as a draft. Run \`/package request package_id:${pkg.id}\` to submit it for approval.`,
                 ephemeral: true,
@@ -176,6 +190,7 @@ module.exports = {
         }
 
         if (sub === 'request') {
+            if(!routing.canCreate(interaction,cfg))return interaction.reply({content:'Only designers or staff can submit packages.',flags:64});
             const id = interaction.options.getInteger('package_id', true);
             const pkg = packages.find(guildId, id);
             if (!pkg) return interaction.reply({ content: `No package found with ID \`#${id}\`.`, ephemeral: true });
@@ -200,7 +215,9 @@ module.exports = {
                 files:[...(pkg.files||[]),...(extraFile?[{name:extraFile.name,url:extraFile.url}]:[])]};
             if(!delivery.hasDelivery(merged))
                 return interaction.reply({content:'Add at least one delivery file, text/code, or HTTPS link before requesting approval.',flags:MessageFlags.Ephemeral});
-            const targetChannelId = cfg.packageBundleChannelId || cfg.packageReviewChannelId || interaction.channelId;
+            const category=interaction.options.getString('category')||routing.category(pkg);
+            if(!category)return interaction.reply({content:'Choose a catalog category before submitting.',flags:64});
+            const targetChannelId = routing.REVIEW_CHANNEL;
             const channel = await interaction.client.channels.fetch(targetChannelId).catch(() => null);
             if (!channel?.isTextBased?.()) {
                 return interaction.reply({ content: 'The package review channel is unavailable. Check PACKAGE_BUNDLE_CHANNEL_ID and try again.', flags: MessageFlags.Ephemeral });
@@ -209,29 +226,23 @@ module.exports = {
             const updated = packages.updateDelivery(guildId,id,{
                 deliveryText:moreText,deliveryLinks:moreLinks,files:extraFile?[{name:extraFile.name,url:extraFile.url}]:[]
             });
-            packages.updateStatus(guildId, id, 'pending');
+            packages.updateStatus(guildId, id, 'pending',{category,publishState:null});
+            await interaction.deferReply({flags:64});
 
             const container = buildPackageContainer(cfg, updated);
             const row = new ActionRowBuilder().addComponents(buildReviewButtons(updated));
             let review;
             try{
-                const fallbackId=cfg.packageReviewChannelId && cfg.packageReviewChannelId!==channel.id
-                    ?cfg.packageReviewChannelId:null;
-                const fallbackChannel=(fallbackId
-                    ?await interaction.client.channels.fetch(fallbackId).catch(()=>null):null)
-                    ||(interaction.channel?.type===ChannelType.GuildText?interaction.channel:null);
-                review=await createCatalogThread(channel,`Package ${updated.id} - ${updated.name}`,{
-                    flags:MessageFlags.IsComponentsV2,components:[container,row]
-                },{fallbackChannel,botId:interaction.client.user.id});
+                review=await routing.strictThread(channel,'Package '+updated.id+' - '+updated.name,{
+                    flags:MessageFlags.IsComponentsV2,components:[container,row],allowedMentions:{parse:[]}
+                });
+                packages.updateStatus(guildId,id,'pending',{reviewThreadId:review.id,reviewMessageId:review.messageId});
             }catch(error){
                 packages.updateStatus(guildId,id,previousStatus);
                 console.error('[package] Review submission failed:',error);
-                return interaction.reply({content:'Could not post package review: '+error.message.slice(0,800)+
-                  '\nUse \`/review diagnose\` to check the review channel.',flags:MessageFlags.Ephemeral});
+                return interaction.editReply('Could not post package review: '+error.message.slice(0,800));
             }
-            return interaction.reply({content:'Package \`#'+id+'\` submitted for approval '+(review.fallback?'as a channel message':'in a review thread')+
-                ': '+(review.url||'<#'+review.id+'>')+(review.fallback?'\n⚠️ Review-thread creation was unavailable; staff can still approve from the posted message.':''),
-                flags:MessageFlags.Ephemeral});
+            return interaction.editReply('Package #'+id+' submitted for approval in <#'+review.id+'>.');
         }
 
         if (sub === 'setprice') {
@@ -258,10 +269,10 @@ module.exports = {
             const id = interaction.options.getInteger('package_id', true);
             const pkg = packages.find(guildId, id);
             if (!pkg) return interaction.reply({ content: `No package found with ID \`#${id}\`.`, ephemeral: true });
-            if (pkg.status !== 'approved' && !perms.isStaff(interaction.member, cfg)) {
+            if (pkg.status !== 'approved' && pkg.createdBy!==interaction.user.id&&!perms.isManager(interaction.member,cfg)) {
                 return interaction.reply({ content: 'This package isn\'t public yet.', ephemeral: true });
             }
-            const container = buildPackageContainer(cfg, pkg, {includePrivate:perms.isStaff(interaction.member,cfg)});
+            const container = buildPackageContainer(cfg, pkg, {includePrivate:pkg.createdBy===interaction.user.id||perms.isManager(interaction.member,cfg)});
             const files = collectAttachmentFiles([container]);
             return interaction.reply(withFooter({ flags: MessageFlags.IsComponentsV2, components: [container], ...(files.length ? { files } : {}), ephemeral: true }));
         }
