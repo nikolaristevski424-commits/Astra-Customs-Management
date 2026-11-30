@@ -1,4 +1,4 @@
-const {SlashCommandBuilder,ChannelType,MessageFlags}=require('discord.js');
+const {SlashCommandBuilder,ChannelType,MessageFlags,TextDisplayBuilder}=require('discord.js');
 const config=require('../utils/config'),feedback=require('../utils/feedback');
 const REVIEW_CHANNEL_ID='1577099135058710610';
 const {makeCard,COLORS,safe}=require('../utils/visualSystem');
@@ -25,6 +25,8 @@ module.exports={reviewCard,REVIEW_CHANNEL_ID,data:new SlashCommandBuilder().setN
   const r=feedback.create(i.guildId,{kind:'designer-review',userId:i.user.id,designerId:designer.id,rating,product,comments,status:'Publishing'});
   try{
    const payload=reviewCard(cfg,r);
+   payload.components.unshift(new TextDisplayBuilder().setContent('<@'+designer.id+'>'));
+   payload.allowedMentions={parse:[],users:[designer.id],roles:[],repliedUser:false};
    const msg=await ch.send(payload);
    feedback.update(i.guildId,r.id,{status:'Published',messageId:msg.id,channelId:ch.id});
    return i.editReply('Your review has been posted in <#'+ch.id+'>.');
