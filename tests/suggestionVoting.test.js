@@ -88,3 +88,31 @@ test('package suggestions ping lower staff and only the selected designer depart
  assert.deepEqual(card.allowedMentions.users,[]);
  assert.ok(!card.allowedMentions.roles.includes(feedback.CATEGORY_ROLES.livery));
 });
+
+test('five-hour limits are independent per person and suggestion type and survive failed submissions',()=>{
+ const guildId='suggest-cooldown-test',now=Date.now(),limit=5*60*60*1000;
+ const data={kind:'general',userId:alice,title:'Idea',details:'Example'};
+ const first=feedback.reserveSubmission(guildId,data,now);
+ assert.ok(first.record);
+ assert.equal(feedback.reserveSubmission(guildId,data,now+1).next,now+limit);
+ assert.ok(feedback.reserveSubmission(guildId,{...data,kind:'package',category:'uniform'},now+1).record);
+ assert.equal(feedback.reserveSubmission(guildId,{...data,kind:'package',category:'livery'},now+2).next,now+1+limit);
+ assert.ok(feedback.reserveSubmission(guildId,{...data,userId:bob},now+2).record);
+ feedback.update(guildId,first.record.id,{status:'Submission failed'});
+ assert.equal(feedback.nextSubmissionAt(guildId,alice,'general',now+limit-1),now+limit);
+ assert.ok(feedback.reserveSubmission(guildId,data,now+limit).record);
+ assert.equal(feedback.nextSubmissionAt(guildId,alice,'general',now+limit),now+2*limit);
+});
+test('concurrent submission attempts only create one thread and one ping per type',async()=>{
+ const guildId='suggest-concurrent-submissions',posts=[],replies=[];
+ const roles=[...feedback.MANAGEMENT,...feedback.PACKAGE_STAFF,...Object.values(feedback.CATEGORY_ROLES)];
+ const guild={roles:{cache:new Map(roles.map(id=>[id,{}]))}};
+ const {ChannelType}=require('discord.js');
+ const ch={guildId,type:ChannelType.GuildText,threads:{create:async()=>({id:'thread-'+posts.length,send:async p=>{posts.push(p);return{id:'message-'+posts.length};}})}};
+ const i={guildId,guild,user:{id:alice},options:{getString:k=>({title:'Idea',details:'Example',category:'uniform'})[k]},client:{channels:{fetch:async()=>ch}},deferReply:async()=>{},editReply:async p=>replies.push(p)};
+ await Promise.all([feedback.submit(i,'general'),feedback.submit(i,'general'),feedback.submit(i,'package'),feedback.submit(i,'package')]);
+ assert.equal(posts.length,2);
+ assert.equal(replies.filter(r=>r.includes('every 5 hours')).length,2);
+ assert.equal(feedback.state(guildId).items.length,2);
+ assert.deepEqual(posts.find(p=>p.allowedMentions.roles.includes(feedback.CATEGORY_ROLES.uniform)).allowedMentions.roles,[...feedback.PACKAGE_STAFF,feedback.CATEGORY_ROLES.uniform]);
+});
