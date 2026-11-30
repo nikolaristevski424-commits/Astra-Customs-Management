@@ -1,5 +1,6 @@
 const {ContainerBuilder,TextDisplayBuilder,SeparatorBuilder,MediaGalleryBuilder,MessageFlags}=require('discord.js');
 const {withFooter}=require('./footerBranding');
+const fs=require('fs'),path=require('path');
 
 // One recognizable visual language across public panels, customer orders,
 // private tickets, and read-only command responses.
@@ -50,17 +51,19 @@ function makeCard(cfg,{title,subtitle='',intro='',details=[],accentColor=null,ro
   }
   if(footer){box.addSeparatorComponents(new SeparatorBuilder());textBlock(box,footer);}
   for(const row of rows.slice(0,2))box.addActionRowComponents(row);
-  return withFooter({
+  const result=withFooter({
     flags:MessageFlags.IsComponentsV2|(ephemeral?MessageFlags.Ephemeral:0),
     components:[box],allowedMentions:{parse:[]}
   },cfg);
+  if(headerImage?.startsWith('attachment://')){const name=headerImage.slice(13);result.files=[{attachment:path.join(__dirname,'..','assets','banners',name),name}];}
+  return result;
 }
 
 // Stable, publicly served brand artwork. Using HTTPS URLs (rather than
 // attachment:// references) keeps embeds working on replies, edits and DMs.
 const ASSET_ROOT='https://raw.githubusercontent.com/nikolaristevski424-commits/Astra-Customs-Management/main/assets/banners/';
 const BANNER_KEYS=Object.freeze(['default','dashboard','order','guidelines','tickets',
-  'status','applications','prices','portfolio','marketplace','promotion','infraction']);
+  'status','applications','prices','portfolio','marketplace','promotion','infraction','bundle','designer-review','suggestion']);
 function bannerKeyFor(title='',explicit='auto'){
   if(explicit===null || explicit===false)return null;
   if(explicit!=='auto')return BANNER_KEYS.includes(explicit)?explicit:'default';
@@ -75,7 +78,18 @@ function bannerKeyFor(title='',explicit='auto'){
   if(/advertis|promo|partnership/.test(t))return 'promotion';
   return 'default';
 }
-function bannerUrl(key){return key?ASSET_ROOT+key+'-banner.png':null;}
+function bannerUrl(key){
+ if(!key)return null;
+ const fallback={bundle:'marketplace','designer-review':'portfolio',suggestion:'dashboard'};
+ if(fallback[key]){
+  const override=process.env[key.toUpperCase().replace(/-/g,'_')+'_BANNER_URL'];
+  if(/^https:\/\//i.test(override||''))return override;
+  const name=key+'-banner.webp';
+  if(fs.existsSync(path.join(__dirname,'..','assets','banners',name)))return 'attachment://'+name;
+  return ASSET_ROOT+fallback[key]+'-banner.png';
+ }
+ return ASSET_ROOT+key+'-banner.png';
+}
 
 const ORDER_STATES=Object.freeze({
   'Not Paid':{icon:'◯',label:'Awaiting payment',color:COLORS.muted},
