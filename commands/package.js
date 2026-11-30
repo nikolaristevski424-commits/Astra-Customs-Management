@@ -122,7 +122,7 @@ module.exports = {
         .addSubcommand((sub) => sub.setName('view').setDescription('View one package in full').addIntegerOption((o) => o.setName('package_id').setDescription('Package ID').setRequired(true).setAutocomplete(true)))
         .addSubcommand((sub) => sub.setName('collect').setDescription('Pickup instructions for a purchased package'))
         .addSubcommand(s=>s.setName('category').setDescription('Set category for an existing pending package').addIntegerOption(o=>o.setName('id').setDescription('Package ID').setRequired(true)).addStringOption(o=>o.setName('category').setDescription('Catalog department').addChoices(...routing.choices).setRequired(true)))
-        .addSubcommand(s=>require('../utils/feedback').options(s.setName('suggest').setDescription('Recommend a new shop package'))),
+        .addSubcommand(s=>require('../utils/feedback').packageOptions(s.setName('suggest').setDescription('Recommend a new shop package'))),
 
     async autocomplete(interaction) {
         const guildId = interaction.guildId;
