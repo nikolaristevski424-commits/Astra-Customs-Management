@@ -23,7 +23,7 @@ function parseColor(hex, fallback = 0x6178dc) {
 function addPanelBanner(container, config, bannerKey = 'dashboard') {
     const bannerPath = path.join(BANNERS_DIR, `${bannerKey}-banner.png`);
     const dashboardPath = path.join(BANNERS_DIR, 'dashboard-banner.png');
-    const imageUrl = config.bannerUrl || (
+    const imageUrl = ['bundle','designer-review','suggestion'].includes(bannerKey) ? bannerUrl(bannerKey) : config.bannerUrl || (
         fs.existsSync(bannerPath) ? bannerUrl(bannerKey) : fs.existsSync(dashboardPath) ? bannerUrl('dashboard') : null
     );
 
