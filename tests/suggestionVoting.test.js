@@ -116,3 +116,16 @@ test('concurrent submission attempts only create one thread and one ping per typ
  assert.equal(feedback.state(guildId).items.length,2);
  assert.deepEqual(posts.find(p=>p.allowedMentions.roles.includes(feedback.CATEGORY_ROLES.uniform)).allowedMentions.roles,[...feedback.PACKAGE_STAFF,feedback.CATEGORY_ROLES.uniform]);
 });
+
+test('cloud sync failure prevents suggestion notifications',async()=>{
+ const store=require('../utils/store'),original=store.flushStore,guildId='suggest-cooldown-cloud-failure';
+ let fetches=0,reply='';
+ const i={guildId,user:{id:alice},options:{getString:k=>({title:'Idea',details:'Example'})[k]},deferReply:async()=>{},editReply:async p=>{reply=p;},client:{channels:{fetch:async()=>{fetches++;}}}};
+ try{
+  store.flushStore=async()=>{throw Error('offline');};
+  await feedback.submit(i,'general');
+  assert.equal(fetches,0);
+  assert.match(reply,/No thread or notification was sent/);
+  assert.ok(feedback.nextSubmissionAt(guildId,alice,'general')>Date.now());
+ }finally{store.flushStore=original;}
+});
