@@ -7,7 +7,7 @@ const command=require('../commands/package');
 test('package request supports text, links, or optional file',()=>{
   const data=command.data.toJSON();
   const options=data.options.find(x=>x.name==='request').options;
-  assert.deepEqual(options.map(x=>x.name),['package_id','text','links','file']);
+  assert.deepEqual(options.map(x=>x.name),['package_id','category','text','links','file']);
   assert.equal(options.find(x=>x.name==='text').required,false);
   assert.ok(data.options.find(x=>x.name==='create').options.some(x=>x.name==='text'));
 });
