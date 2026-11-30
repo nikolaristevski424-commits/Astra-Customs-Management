@@ -40,3 +40,23 @@ test('suggestion and designer review commands are registered and controls show s
  assert.doesNotMatch(JSON.stringify(feedback.payload(cfg,{...r,status:'Denied'})),/feedback_escalate_1/);
  assert.match(JSON.stringify(require('../commands/designer').reviewCard(cfg,{...r,designerId:r.userId,product:'Logo',rating:4,comments:'Fast'})),/★★★★☆/);
 });
+
+test('designer review uses only the fixed destination, regardless of stored or environment overrides',async()=>{
+ const command=require('../commands/designer');
+ assert.deepEqual(command.data.toJSON().options.map(o=>o.name),['review']);
+ assert.equal(command.REVIEW_CHANNEL_ID,'1577099135058710610');
+ const guildId='fixed-review-destination-test',designerId='123456789012345678',buyerId='123456789012345679';
+ const state=feedback.state(guildId);
+ state.reviewChannelId='old-channel';
+ const previous=process.env.DESIGNER_REVIEW_CHANNEL_ID;
+ process.env.DESIGNER_REVIEW_CHANNEL_ID='env-channel';
+ const destinations=[],posts=[];
+ try{
+  const values={designer:{id:designerId,bot:false},product:'Logo',rating:5,comments:'Excellent'};
+  const i={guildId,user:{id:buyerId},options:{getUser:k=>values[k],getString:k=>values[k],getInteger:k=>values[k]},guild:{members:{fetch:async()=>({roles:{cache:new Map([[routing.DESIGNER_ROLE,{}]])}})}},client:{channels:{fetch:async id=>{destinations.push(id);return{id,guildId,type:ChannelType.GuildText,send:async p=>{posts.push(p);return{id:'review-message'};}};}}},deferReply:async()=>{},editReply:async()=>{}};
+  await command.execute(i);
+  assert.deepEqual(destinations,['1577099135058710610']);
+  assert.equal(posts.length,1);
+  assert.equal(feedback.state(guildId).items[0].channelId,'1577099135058710610');
+ }finally{if(previous===undefined)delete process.env.DESIGNER_REVIEW_CHANNEL_ID;else process.env.DESIGNER_REVIEW_CHANNEL_ID=previous;}
+});
