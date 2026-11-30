@@ -11,6 +11,40 @@ function options(s){return s.addStringOption(o=>o.setName('title').setDescriptio
 function canManage(i,cfg){return isOwner(i)||perms.isManager(i.member,cfg)||MANAGEMENT.some(id=>i.member?.roles?.cache?.has(id));}
 function update(guildId,id,patch){let r;store.update(NAME,guildId,{counter:1,items:[],reviewChannelId:null},s=>{r=s.items.find(x=>x.id===id);if(r)Object.assign(r,patch);return s;});return r;}
 function create(guildId,data){let r;store.update(NAME,guildId,{counter:1,items:[],reviewChannelId:null},s=>{r={id:s.counter++,status:'Pending',createdAt:Date.now(),...data};s.items.push(r);return s;});return r;}
+const OPEN=new Set(['Pending','Escalated','Planned']);
+const isSuggestion=r=>r&&['general','package'].includes(r.kind);
+function totals(r){
+ const values=Object.values(r.votes||{});
+ return {up:values.filter(v=>v==='up').length,down:values.filter(v=>v==='down').length};
+}
+function castVote(guildId,id,userId,direction){
+ if(!/^\d{17,22}$/.test(userId)||!['up','down'].includes(direction))throw Error('Invalid vote.');
+ const r=state(guildId).items.find(x=>x.id===id);
+ if(!isSuggestion(r)||!OPEN.has(r.status))throw Error('Voting is closed for this suggestion.');
+ const votes={...r.votes};
+ const removed=votes[userId]===direction;
+ if(removed)delete votes[userId];else votes[userId]=direction;
+ return {record:update(guildId,id,{votes}),removed,direction};
+}
+function voteRow(r){
+ const {up,down}=totals(r),closed=!OPEN.has(r.status);
+ return new ActionRowBuilder().addComponents(
+  new ButtonBuilder().setCustomId('feedback_up_'+r.id).setLabel('Upvote · '+up).setEmoji('👍').setStyle(ButtonStyle.Success).setDisabled(closed),
+  new ButtonBuilder().setCustomId('feedback_down_'+r.id).setLabel('Downvote · '+down).setEmoji('👎').setStyle(ButtonStyle.Danger).setDisabled(closed)
+ );
+}
+// Serialize all edits for one suggestion, including votes and staff decisions.
+const edits=new Map();
+async function serial(key,fn){
+ const prior=edits.get(key)||Promise.resolve();
+ const next=prior.catch(()=>{}).then(fn);
+ edits.set(key,next);
+ try{return await next;}finally{if(edits.get(key)===next)edits.delete(key);}
+}
+async function editCard(message,cfg,r){
+ const p=payload(cfg,r);
+ await message.edit({...p,...(p.files?.length?{attachments:[]}:{}),content:null,embeds:[],allowedMentions:{parse:[],users:[],roles:[],repliedUser:false}});
+}
 function payload(cfg,r,ping=[]){
  const buttons=r.status==='Denied'||r.status==='Implemented'?[]:[
   ...(r.status==='Escalated'?[]:[new ButtonBuilder().setCustomId('feedback_escalate_'+r.id).setLabel('Send to Ownership').setStyle(ButtonStyle.Primary)]),
@@ -19,7 +53,7 @@ function payload(cfg,r,ping=[]){
   new ButtonBuilder().setCustomId('feedback_implemented_'+r.id).setLabel('Implemented').setStyle(ButtonStyle.Secondary)
  ];
  const card=makeCard(cfg,{title:r.kind==='package'?'Package Suggestion':'Community Suggestion',subtitle:'SUGGESTION #'+r.id+' · '+r.status.toUpperCase(),bannerKey:'suggestion',accentColor:r.status==='Denied'?COLORS.red:r.status==='Planned'||r.status==='Implemented'?COLORS.teal:COLORS.primary,
- intro:'**'+safe(r.title,90)+'**\nSubmitted by <@'+r.userId+'>',details:[safe(r.details,1600)],note:r.decidedBy?'Last updated by <@'+r.decidedBy+'>':'Awaiting management review.',rows:buttons.length?[new ActionRowBuilder().addComponents(buttons)]:[]});
+ intro:'**'+safe(r.title,90)+'**\nSubmitted by <@'+r.userId+'>',details:[safe(r.details,1600),'**Community vote**\n'+(totals(r).up+totals(r).down)+' vote(s) · Score: '+(totals(r).up-totals(r).down)+(OPEN.has(r.status)?'\n-# Click again to remove your vote, or choose the other button to change it.':'\n-# Voting closed.')],note:r.decidedBy?'Last updated by <@'+r.decidedBy+'>':'Awaiting management review.',rows:[voteRow(r),...(buttons.length?[new ActionRowBuilder().addComponents(buttons)]:[])]});
  if(ping.length){card.components.unshift(new TextDisplayBuilder().setContent(ping.map(id=>'<@&'+id+'>').join(' ')));card.allowedMentions={parse:[],roles:ping,users:[]};}
  return card;
 }
@@ -38,22 +72,48 @@ async function submit(i,kind){
  }catch(e){update(i.guildId,r.id,{status:'Submission failed'});return i.editReply('Suggestion saved but the thread could not be created: '+e.message);}
 }
 async function decide(i,cfg){
- if(!canManage(i,cfg))return i.reply({content:'Only management or ownership can review suggestions.',flags:64});
- const match=i.customId.match(/^feedback_(escalate|planned|deny|implemented)_(\d+)$/);
+ const match=i.customId.match(/^feedback_(up|down|escalate|planned|deny|implemented)_(\d+)$/);
  if(!match)return;
- const r=state(i.guildId).items.find(x=>x.id===Number(match[2]));
- if(!r||r.threadId!==i.channelId||r.messageId!==i.message.id)return i.reply({content:'This suggestion control is no longer valid.',flags:64});
- if(['Denied','Implemented','Submission failed'].includes(r.status))return i.reply({content:'This suggestion has already been closed.',flags:64});
- const action=match[1],next={escalate:'Escalated',planned:'Planned',deny:'Denied',implemented:'Implemented'}[action];
- if(next===r.status)return i.reply({content:'Already '+next.toLowerCase()+'.',flags:64});
- const owners=ids(process.env.OWNERSHIP_ROLE_IDS||'1538963559986372719').filter(id=>i.guild.roles.cache.has(id));
- if(action==='escalate'&&!owners.length)return i.reply({content:'Ownership role is unavailable. Check OWNERSHIP_ROLE_IDS.',flags:64});
- const updated=update(i.guildId,r.id,{status:next,decidedBy:i.user.id,decidedAt:Date.now()});
+ const action=match[1],id=Number(match[2]),voting=action==='up'||action==='down';
+ if(voting&&(!i.guildId||i.user.bot))return i.reply({content:'Only server members can vote.',flags:64});
+ if(!voting&&!canManage(i,cfg))return i.reply({content:'Only management or ownership can review suggestions.',flags:64});
  await i.deferReply({flags:64});
- try{
-  await i.message.edit({...payload(cfg,updated),content:null,embeds:[],allowedMentions:{parse:[]}});
-  if(action==='escalate')await i.channel.send({content:owners.map(id=>'<@&'+id+'>').join(' ')+' — Management has escalated suggestion #'+r.id+' for ownership review.',allowedMentions:{parse:[],roles:owners,users:[]}});
-  await i.editReply('Suggestion marked '+next+'.');
- }catch(e){await i.editReply('Status saved, but the Discord update failed: '+e.message);}
+ return serial(i.guildId+':'+id,async()=>{
+  const r=state(i.guildId).items.find(x=>x.id===id);
+  if(!isSuggestion(r)||r.threadId!==i.channelId||r.messageId!==i.message.id)return i.editReply('This suggestion control is no longer valid.');
+  if(!OPEN.has(r.status))return i.editReply('This suggestion has already been closed.');
+  if(voting){
+   const result=castVote(i.guildId,id,i.user.id,action);
+   try{await editCard(i.message,cfg,result.record);}
+   catch(e){return i.editReply('Vote saved, but the card could not be refreshed: '+e.message);}
+   return i.editReply(result.removed?'Your vote was removed.':action==='up'?'Your upvote was recorded.':'Your downvote was recorded.');
+  }
+  const next={escalate:'Escalated',planned:'Planned',deny:'Denied',implemented:'Implemented'}[action];
+  if(next===r.status)return i.editReply('Already '+next.toLowerCase()+'.');
+  const owners=ids(process.env.OWNERSHIP_ROLE_IDS||'1538963559986372719').filter(id=>i.guild.roles.cache.has(id));
+  if(action==='escalate'&&!owners.length)return i.editReply('Ownership role is unavailable. Check OWNERSHIP_ROLE_IDS.');
+  const updated=update(i.guildId,id,{status:next,decidedBy:i.user.id,decidedAt:Date.now()});
+  try{
+   await editCard(i.message,cfg,updated);
+   if(action==='escalate')await i.channel.send({content:owners.map(id=>'<@&'+id+'>').join(' ')+' — Management has escalated suggestion #'+r.id+' for ownership review.',allowedMentions:{parse:[],roles:owners,users:[]}});
+   await i.editReply('Suggestion marked '+next+'.');
+  }catch(e){await i.editReply('Status saved, but the Discord update failed: '+e.message);}
+ });
 }
-module.exports={DEST,MANAGEMENT,NAME,state,options,create,update,payload,submit,decide,canManage};
+async function refresh(i){
+ const cfg=config.getConfig(i.guildId);
+ if(!canManage(i,cfg))return i.reply({content:'Only management or ownership can refresh suggestion cards.',flags:64});
+ const r=state(i.guildId).items.find(x=>isSuggestion(x)&&x.threadId===i.channelId&&x.messageId);
+ if(!r)return i.reply({content:'Use this command in an existing suggestion thread.',flags:64});
+ await i.deferReply({flags:64});
+ return serial(i.guildId+':'+r.id,async()=>{
+  try{
+   const latest=state(i.guildId).items.find(x=>x.id===r.id);
+   const message=await i.channel.messages.fetch(latest.messageId);
+   if(message.author.id!==i.client.user.id)throw Error('The original card is not bot-authored.');
+   await editCard(message,cfg,latest);
+   return i.editReply('Original suggestion card refreshed.');
+  }catch(e){return i.editReply('Could not refresh the original suggestion card: '+e.message);}
+ });
+}
+module.exports={DEST,MANAGEMENT,NAME,state,options,create,update,payload,submit,decide,canManage,totals,castVote,refresh};
