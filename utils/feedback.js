@@ -6,6 +6,18 @@ const routing=require('./catalogRouting');
 const DEST={general:'1497065670389665833',package:'1543051045918216222'};
 const MANAGEMENT=['1538963485667500144','1565167658377158777'];
 const NAME='feedback';
+const PACKAGE_STAFF=['1497415634915561603','1538963485667500144','1543008897537802281'];
+const CATEGORY_ROLES=Object.freeze({
+ uniform:'1497420622840725616',livery:'1497420527789412462',graphics:'1497420719015989439',
+ photography:'1510707552202129469',discord:'1497420575583502397',els:'1497420666729922620'
+});
+function packageOptions(s){
+ return options(s).addStringOption(o=>o.setName('category').setDescription('Which design department should receive this idea?').setRequired(true).addChoices(...routing.choices));
+}
+function notificationRoles(guild,kind,category){
+ const roles=kind==='package'?[...PACKAGE_STAFF,CATEGORY_ROLES[category]]:MANAGEMENT;
+ return [...new Set(roles.filter(id=>id&&guild.roles.cache.has(id)))];
+}
 function state(guildId){return store.get(NAME,guildId,{counter:1,items:[],reviewChannelId:null});}
 function options(s){return s.addStringOption(o=>o.setName('title').setDescription('Short title for your suggestion').setRequired(true).setMaxLength(90)).addStringOption(o=>o.setName('details').setDescription('Describe your idea and why it would help').setRequired(true).setMaxLength(1600));}
 function canManage(i,cfg){return isOwner(i)||perms.isManager(i.member,cfg)||MANAGEMENT.some(id=>i.member?.roles?.cache?.has(id));}
@@ -53,7 +65,7 @@ function payload(cfg,r,ping=[]){
   new ButtonBuilder().setCustomId('feedback_implemented_'+r.id).setLabel('Implemented').setStyle(ButtonStyle.Secondary)
  ];
  const card=makeCard(cfg,{title:r.kind==='package'?'Package Suggestion':'Community Suggestion',subtitle:'SUGGESTION #'+r.id+' · '+r.status.toUpperCase(),bannerKey:'suggestion',accentColor:r.status==='Denied'?COLORS.red:r.status==='Planned'||r.status==='Implemented'?COLORS.teal:COLORS.primary,
- intro:'**'+safe(r.title,90)+'**\nSubmitted by <@'+r.userId+'>',details:[safe(r.details,1600),'**Community vote**\n'+(totals(r).up+totals(r).down)+' vote(s) · Score: '+(totals(r).up-totals(r).down)+(OPEN.has(r.status)?'\n-# Click again to remove your vote, or choose the other button to change it.':'\n-# Voting closed.')],note:r.decidedBy?'Last updated by <@'+r.decidedBy+'>':'Awaiting management review.',rows:[voteRow(r),...(buttons.length?[new ActionRowBuilder().addComponents(buttons)]:[])]});
+ intro:'**'+safe(r.title,90)+'**\nSubmitted by <@'+r.userId+'>'+(r.kind==='package'?'\n**Category:** '+(routing.CATEGORIES[r.category]?.name||'Not specified'):''),details:[safe(r.details,1600),'**Community vote**\n'+(totals(r).up+totals(r).down)+' vote(s) · Score: '+(totals(r).up-totals(r).down)+(OPEN.has(r.status)?'\n-# Click again to remove your vote, or choose the other button to change it.':'\n-# Voting closed.')],note:r.decidedBy?'Last updated by <@'+r.decidedBy+'>':'Awaiting management review.',rows:[voteRow(r),...(buttons.length?[new ActionRowBuilder().addComponents(buttons)]:[])]});
  if(ping.length){card.components.unshift(new TextDisplayBuilder().setContent(ping.map(id=>'<@&'+id+'>').join(' ')));card.allowedMentions={parse:[],roles:ping,users:[]};}
  return card;
 }
@@ -62,10 +74,12 @@ async function submit(i,kind){
  const cfg=config.getConfig(i.guildId);
  const title=i.options.getString('title',true).trim(),details=i.options.getString('details',true).trim();
  if(!title||!details)return i.editReply('Please provide a title and details.');
- const r=create(i.guildId,{kind,title,details,userId:i.user.id});
+ const category=kind==='package'?i.options.getString('category',true):null;
+ if(kind==='package'&&!Object.hasOwn(CATEGORY_ROLES,category))return i.editReply('Choose a valid package category.');
+ const r=create(i.guildId,{kind,title,details,userId:i.user.id,...(category?{category}:{})});
  try{
   const channel=await routing.destination(i.client,i.guildId,DEST[kind]);
-  const ping=MANAGEMENT.filter(id=>i.guild.roles.cache.has(id));
+  const ping=notificationRoles(i.guild,kind,category);
   const post=await routing.strictThread(channel,title+' · #'+r.id,payload(cfg,r,ping));
   update(i.guildId,r.id,{threadId:post.id,messageId:post.messageId});
   return i.editReply('Suggestion #'+r.id+' submitted in <#'+post.id+'>.');
@@ -116,4 +130,4 @@ async function refresh(i){
   }catch(e){return i.editReply('Could not refresh the original suggestion card: '+e.message);}
  });
 }
-module.exports={DEST,MANAGEMENT,NAME,state,options,create,update,payload,submit,decide,canManage,totals,castVote,refresh};
+module.exports={DEST,MANAGEMENT,NAME,state,options,create,update,payload,submit,decide,canManage,totals,castVote,refresh,packageOptions,notificationRoles,PACKAGE_STAFF,CATEGORY_ROLES};
