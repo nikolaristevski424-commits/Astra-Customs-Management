@@ -4,6 +4,8 @@ const {isOwner}=require('./ownership');
 const {makeCard,COLORS,safe}=require('./visualSystem');
 const bundles=require('./bundles'),packages=require('./packages');
 const store=require('./store');
+const {collectAttachmentFiles}=require('./respond');
+const {withFooter}=require('./footerBranding');
 const REVIEW_CHANNEL='1565123660514336860';
 const DESIGNER_ROLE='1566227474688381088';
 const CATEGORIES=Object.freeze({
@@ -29,6 +31,7 @@ async function destination(client,guildId,id){
 }
 async function strictThread(channel,name,payload){
  const title=String(name).replace(/[\r\n]/g,' ').slice(0,100);
+ payload=withFooter(payload);const files=collectAttachmentFiles(payload.components||[]);if(files.length)payload={...payload,files};
  if([ChannelType.GuildForum,ChannelType.GuildMedia].includes(channel.type)){
   const tags=(channel.availableTags||[]).filter(t=>!t.moderated);
   const required=channel.flags?.has?.(16);
@@ -43,10 +46,12 @@ async function strictThread(channel,name,payload){
 }
 function listing(cfg,kind,r,cat){
  const bundle=kind==='bundle';
- return makeCard(cfg,{title:safe(bundle?r.bundleType:r.name,100),subtitle:CATEGORIES[cat].name.toUpperCase()+'  ·  APPROVED '+kind.toUpperCase(),
+ const card=makeCard(cfg,{title:safe(bundle?r.bundleType:r.name,100),subtitle:CATEGORIES[cat].name.toUpperCase()+'  ·  APPROVED '+kind.toUpperCase(),
  bannerKey:'bundle',accentColor:COLORS.teal,intro:'**Price:** R$'+(bundle?r.totalAfterTax:r.price)+'\n**Designer:** <@'+(bundle?r.designerId:r.createdBy)+'>',
  // Bundle notes may contain internal information; do not publish them.
  details:bundle?[]:[safe(r.description,1400)],note:'Catalog '+kind+' #'+r.id+' · Open an order or support ticket to purchase.'});
+ if(!bundle&&r.images?.length){const urls=r.images.filter(url=>/^https:\/\//i.test(url)).slice(0,5);if(urls.length){const box=card.components[0];const raw=box.toJSON();raw.components.splice(-1,0,new MediaGalleryBuilder().addItems(urls.map(url=>({media:{url}}))).toJSON());card.components[0]=new (require('discord.js').ContainerBuilder)(raw);}}
+ return card;
 }
 const locks=new Set();
 async function approve(i,cfg,kind,id){
@@ -61,12 +66,16 @@ async function approve(i,cfg,kind,id){
   const cat=category(r);
   if(!cat)throw Error('Choose a category first with /'+kind+' category.');
   const ch=await destination(i.client,i.guildId,CATEGORIES[cat].id);
+  const latest=db.find(i.guildId,id);
+  if(latest?.status!==pending||latest.publishState||category(latest)!==cat)throw Error('Review changed while checking its destination. Retry.');
   db.updateStatus(i.guildId,id,pending,{category:cat,publishState:'publishing'});
   try{await store.flushStore(kind==='bundle'?'bundles':'packages');}catch(e){db.updateStatus(i.guildId,id,pending,{publishState:null});throw Error('Database save pending; retry after sync.');}
   let post;
   try{post=await strictThread(ch,(kind==='bundle'?r.bundleType:r.name)+' · #'+r.id,listing(cfg,kind,r,cat));}
   catch(e){db.updateStatus(i.guildId,id,pending,{publishState:'review',publishError:String(e.message).slice(0,300)});throw Error('Catalog publication could not be confirmed. Check destination before retrying: '+e.message);}
-  return db.updateStatus(i.guildId,id,approved,{category:cat,publishState:'published',catalogThreadId:post.id,catalogMessageId:post.messageId,decidedBy:i.user.id,decidedAt:Date.now()});
+  const updated=db.updateStatus(i.guildId,id,approved,{category:cat,publishState:'published',catalogThreadId:post.id,catalogMessageId:post.messageId,decidedBy:i.user.id,decidedAt:Date.now()});
+  try{await store.flushStore(kind==='bundle'?'bundles':'packages');}catch(e){console.warn('[catalog] Approval saved locally; cloud sync pending:',e.message);}
+  return updated;
  }finally{locks.delete(key);}
 }
 module.exports={REVIEW_CHANNEL,DESIGNER_ROLE,CATEGORIES,choices,canCreate,infer,category,destination,strictThread,listing,approve};
