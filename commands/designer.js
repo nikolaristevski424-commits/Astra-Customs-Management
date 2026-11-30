@@ -1,30 +1,22 @@
 const {SlashCommandBuilder,ChannelType,MessageFlags}=require('discord.js');
-const config=require('../utils/config'),store=require('../utils/store'),feedback=require('../utils/feedback');
+const config=require('../utils/config'),feedback=require('../utils/feedback');
+const REVIEW_CHANNEL_ID='1577099135058710610';
 const {makeCard,COLORS,safe}=require('../utils/visualSystem');
 const {DESIGNER_ROLE}=require('../utils/catalogRouting');
 function reviewCard(cfg,r){
  const card=makeCard(cfg,{title:'Astra Customs Designer Review',subtitle:'REVIEW #'+r.id,bannerKey:'designer-review',accentColor:COLORS.blue,intro:'**Reviewed by** <@'+r.userId+'>\n**Designer:** <@'+r.designerId+'>\n**Product:** '+safe(r.product,100)+'\n**Rating:** '+('★'.repeat(r.rating)+'☆'.repeat(5-r.rating))+' ('+r.rating+'/5)',details:['**Additional comments**\n'+safe(r.comments||'No additional comments.',1400)],note:'Customer-submitted review · Astra Customs'});
  return card;
 }
-module.exports={reviewCard,data:new SlashCommandBuilder().setName('designer').setDescription('Review an Astra Customs designer')
- .addSubcommand(s=>s.setName('review').setDescription('Leave feedback for a designer').addUserOption(o=>o.setName('designer').setDescription('Designer who completed your work').setRequired(true)).addStringOption(o=>o.setName('product').setDescription('Product or service reviewed').setRequired(true).setMaxLength(100)).addIntegerOption(o=>o.setName('rating').setDescription('Rating from 1 to 5 stars').setRequired(true).setMinValue(1).setMaxValue(5)).addStringOption(o=>o.setName('comments').setDescription('Your feedback').setMaxLength(1400)))
- .addSubcommand(s=>s.setName('review-channel').setDescription('Set the public designer review channel').addChannelOption(o=>o.setName('channel').setDescription('Designer review text channel').addChannelTypes(ChannelType.GuildText,ChannelType.GuildAnnouncement).setRequired(true))),
+module.exports={reviewCard,REVIEW_CHANNEL_ID,data:new SlashCommandBuilder().setName('designer').setDescription('Review an Astra Customs designer')
+ .addSubcommand(s=>s.setName('review').setDescription('Leave feedback for a designer').addUserOption(o=>o.setName('designer').setDescription('Designer who completed your work').setRequired(true)).addStringOption(o=>o.setName('product').setDescription('Product or service reviewed').setRequired(true).setMaxLength(100)).addIntegerOption(o=>o.setName('rating').setDescription('Rating from 1 to 5 stars').setRequired(true).setMinValue(1).setMaxValue(5)).addStringOption(o=>o.setName('comments').setDescription('Your feedback').setMaxLength(1400))),
  async execute(i){
   const cfg=config.getConfig(i.guildId);
-  if(i.options.getSubcommand()==='review-channel'){
-   if(!feedback.canManage(i,cfg))return i.reply({content:'Only management can set the review channel.',flags:64});
-   const ch=i.options.getChannel('channel',true);
-   if(ch.guildId!==i.guildId)return i.reply({content:'Choose a channel in this server.',flags:64});
-   store.update(feedback.NAME,i.guildId,{counter:1,items:[]},s=>{s.reviewChannelId=ch.id;return s;});
-   return i.reply({content:'Designer reviews will be sent to <#'+ch.id+'>.',flags:64});
-  }
   const designer=i.options.getUser('designer',true);
   if(designer.bot||designer.id===i.user.id)return i.reply({content:'Select another human designer.',flags:64});
   await i.deferReply({flags:MessageFlags.Ephemeral});
   const member=await i.guild.members.fetch(designer.id).catch(()=>null);
   if(!member?.roles?.cache?.has(DESIGNER_ROLE))return i.editReply('Select a current Design Team member.');
-  const channelId=feedback.state(i.guildId).reviewChannelId||process.env.DESIGNER_REVIEW_CHANNEL_ID;
-  if(!channelId)return i.editReply('Management must first set the destination using /designer review-channel.');
+  const channelId=REVIEW_CHANNEL_ID;
   const ch=await i.client.channels.fetch(channelId).catch(()=>null);
   if(ch?.guildId!==i.guildId||!ch.send||![ChannelType.GuildText,ChannelType.GuildAnnouncement].includes(ch.type))return i.editReply('The designer review channel is unavailable.');
   const rating=i.options.getInteger('rating',true),product=i.options.getString('product',true),comments=i.options.getString('comments')||'';
