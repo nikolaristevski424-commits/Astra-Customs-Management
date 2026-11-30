@@ -98,6 +98,12 @@ async function submit(i,kind){
  const reservation=reserveSubmission(i.guildId,{kind,title,details,userId:i.user.id,...(category?{category}:{})});
  if(reservation.next)return i.editReply('You can submit one '+(kind==='package'?'package':'general')+' suggestion every 5 hours. Your next submission is available <t:'+Math.ceil(reservation.next/1000)+':R> (<t:'+Math.ceil(reservation.next/1000)+':f>).');
  const r=reservation.record;
+ // When cloud storage is enabled, do not send any notification until the
+ // cooldown reservation is acknowledged remotely (survives a fresh host).
+ try{await store.flushStore(NAME);}catch(e){
+  update(i.guildId,r.id,{status:'Submission failed',submissionError:'Cloud confirmation pending'});
+  return i.editReply('Suggestion saved locally, but database confirmation is pending. No thread or notification was sent. Contact staff if needed.');
+ }
  try{
   const channel=await routing.destination(i.client,i.guildId,DEST[kind]);
   const ping=notificationRoles(i.guild,kind,category);
