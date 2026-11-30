@@ -52,11 +52,13 @@ test('designer review uses only the fixed destination, regardless of stored or e
  process.env.DESIGNER_REVIEW_CHANNEL_ID='env-channel';
  const destinations=[],posts=[];
  try{
-  const values={designer:{id:designerId,bot:false},product:'Logo',rating:5,comments:'Excellent'};
+  const values={designer:{id:designerId,bot:false},product:'Logo',rating:5,comments:'Excellent @everyone <@&123456789012345680> <@123456789012345681>'};
   const i={guildId,user:{id:buyerId},options:{getUser:k=>values[k],getString:k=>values[k],getInteger:k=>values[k]},guild:{members:{fetch:async()=>({roles:{cache:new Map([[routing.DESIGNER_ROLE,{}]])}})}},client:{channels:{fetch:async id=>{destinations.push(id);return{id,guildId,type:ChannelType.GuildText,send:async p=>{posts.push(p);return{id:'review-message'};}};}}},deferReply:async()=>{},editReply:async()=>{}};
   await command.execute(i);
   assert.deepEqual(destinations,['1577099135058710610']);
   assert.equal(posts.length,1);
+  assert.equal(posts[0].components[0].toJSON().content,'<@'+designerId+'>');
+  assert.deepEqual(posts[0].allowedMentions,{parse:[],users:[designerId],roles:[],repliedUser:false});
   assert.equal(feedback.state(guildId).items[0].channelId,'1577099135058710610');
  }finally{if(previous===undefined)delete process.env.DESIGNER_REVIEW_CHANNEL_ID;else process.env.DESIGNER_REVIEW_CHANNEL_ID=previous;}
 });
