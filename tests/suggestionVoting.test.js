@@ -67,3 +67,24 @@ test('wrong message, wrong thread and designer reviews cannot be voted on',async
 test('refresh command is registered',()=>{
  assert.equal(require('../commands/suggest-refresh').data.toJSON().name,'suggest-refresh');
 });
+
+test('package suggestions ping lower staff and only the selected designer department',()=>{
+ const ids=[...feedback.PACKAGE_STAFF,...Object.values(feedback.CATEGORY_ROLES),...feedback.MANAGEMENT];
+ const guild={roles:{cache:new Map(ids.map(id=>[id,{}]))}};
+ for(const [cat,id] of Object.entries(feedback.CATEGORY_ROLES)){
+  assert.deepEqual(feedback.notificationRoles(guild,'package',cat),[...feedback.PACKAGE_STAFF,id]);
+ }
+ assert.deepEqual(feedback.notificationRoles(guild,'general',null),feedback.MANAGEMENT);
+ assert.deepEqual(feedback.notificationRoles({roles:{cache:new Map()}},'package','uniform'),[]);
+ const options=require('../commands/package').data.toJSON().options.find(o=>o.name==='suggest').options;
+ const category=options.find(o=>o.name==='category');
+ assert.equal(category.required,true);
+ assert.equal(category.choices.length,6);
+ const r={id:1,kind:'package',category:'uniform',status:'Pending',userId:alice,title:'New pack',details:'Example'};
+ const roles=feedback.notificationRoles(guild,'package','uniform');
+ const card=feedback.payload(cfg,r,roles);
+ assert.match(JSON.stringify(card),/Category:.*Uniforms/);
+ assert.deepEqual(card.allowedMentions.roles,roles);
+ assert.deepEqual(card.allowedMentions.users,[]);
+ assert.ok(!card.allowedMentions.roles.includes(feedback.CATEGORY_ROLES.livery));
+});
