@@ -21,6 +21,7 @@ function buildEmbed(cfg, giveaway) {
     const embed = baseEmbed(cfg, {
         title: ended ? 'Giveaway Ended' : giveaway.sponsor ? `Giveaway | Sponsored by ${giveaway.sponsor}` : 'Giveaway',
         bannerKey: 'giveaway',
+        image: 'https://raw.githubusercontent.com/nikolaristevski424-commits/Astra-Customs-Management/main/assets/banners/giveaway-banner.webp',
         description: [
             `**Prize:** ${giveaway.prize}`,
             '',
