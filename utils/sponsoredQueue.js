@@ -15,9 +15,9 @@ function mutate(guildId,fn){
  return store.update(NAME,guildId,{counter:1,items:[],panels:{},lastPostedAt:0,lastPing:null},s=>{
   const now=Date.now();
   const before=schedule(s,now);
-  const shape=JSON.stringify([s.lastPostedAt,s.lastPing,s.items.map(x=>[x.id,x.status,x.tier,x.requestedAt,x.pingType])]);
+  const shape=JSON.stringify([s.lastPostedAt,s.lastPing,s.items.map(x=>[x.id,x.status,x.tier,x.requestedAt,x.pingType,x.manualAt])]);
   const result=fn(s)||s;
-  const changed=shape!==JSON.stringify([result.lastPostedAt,result.lastPing,result.items.map(x=>[x.id,x.status,x.tier,x.requestedAt,x.pingType])]);
+  const changed=shape!==JSON.stringify([result.lastPostedAt,result.lastPing,result.items.map(x=>[x.id,x.status,x.tier,x.requestedAt,x.pingType,x.manualAt])]);
   if(changed)captureChanges(result,before,schedule(result,now));
   return result;
  });
@@ -84,24 +84,41 @@ function nextDay(ms){
  while(hi-lo>1){const mid=Math.floor((lo+hi)/2);if(localDay(mid)===day)lo=mid;else hi=mid;}
  return hi;
 }
+// Explicit ownership overrides are fixed reservations, including older
+// reschedules where a future requested date was saved before manualAt existed.
+function manualDate(x){
+ if(Object.hasOwn(x,'manualAt'))return Number.isFinite(x.manualAt)&&x.manualAt>0?x.manualAt:null;
+ return Number.isFinite(x.rescheduledAt)&&x.requestedAt>x.rescheduledAt+1000?x.requestedAt:null;
+}
+function reschedule(guildId,id,date,actor,now=Date.now()){
+ const item=state(guildId).items.find(x=>x.id===Number(id));
+ if(!item||item.status!=='queued')throw Error('Only queued bookings can be rescheduled.');
+ const auto=/^auto(?:matic)?$/i.test(String(date).trim());
+ const requestedAt=parseDate(date,now);
+ if(requestedAt===null)throw Error(DATE_HELP);
+ if(!auto&&requestedAt<now)throw Error('Choose a future posting date or type auto.');
+ return change(guildId,id,{requestedAt,manualAt:auto?null:requestedAt,rescheduledBy:actor,rescheduledAt:now});
+}
 function schedule(s,now=Date.now()){
  const remaining=s.items.filter(x=>['queued','posting','review'].includes(x.status));
  const out=[];let last=s.lastPostedAt||0,ping=s.lastPing;
  while(remaining.length){
-  const regular=remaining.filter(x=>x.tier!=='instant');
+  const fixed=remaining.filter(x=>manualDate(x)!==null).map(x=>({x,due:manualDate(x)})).sort((a,b)=>a.due-b.due||a.x.id-b.x.id)[0];
+  const regular=remaining.filter(x=>x.tier!=='instant'&&manualDate(x)===null);
   const base=Math.max(now,last?last+gap(ping):0);
   const regularTime=regular.length?Math.max(base,Math.min(...regular.map(x=>x.requestedAt))):Infinity;
   const eligible=regular.filter(x=>x.requestedAt<=regularTime).sort((a,b)=>(b.tier==='priority')-(a.tier==='priority')||a.requestedAt-b.requestedAt||a.id-b.id);
-  const instants=remaining.filter(x=>x.tier==='instant').map(x=>{
+  const instants=remaining.filter(x=>x.tier==='instant'&&manualDate(x)===null).map(x=>{
    let due=Math.max(now,x.requestedAt,last);
    if(last&&localDay(due)===localDay(last))due=nextDay(last);
    return {x,due};
   }).sort((a,b)=>a.due-b.due||a.x.id-b.x.id);
   const instant=instants[0];
-  const chosen=instant&&instant.due<=regularTime?instant:{x:eligible[0],due:regularTime};
+  const automatic=instant&&instant.due<=regularTime?instant:{x:eligible[0],due:regularTime};
+  const chosen=fixed&&fixed.due<=automatic.due?fixed:automatic;
   if(!chosen.x)break;
   out.push({...chosen.x,position:out.length+1,due:chosen.due});
-  remaining.splice(remaining.indexOf(chosen.x),1);last=chosen.due;ping=chosen.x.pingType;
+  remaining.splice(remaining.indexOf(chosen.x),1);last=Math.max(now,last,chosen.due);ping=chosen.x.pingType;
  }
  return out;
 }
@@ -124,7 +141,7 @@ function upgrade(guildId,id,tier,actor,now=Date.now()){
  if(!item||item.status!=='queued')throw Error('Only queued sponsorships can be upgraded.');
  if(!['priority','instant'].includes(tier))throw Error('Invalid upgrade.');
  if(item.tier===tier||item.tier==='instant')throw Error('This booking already has this tier or a higher tier.');
- return change(guildId,id,{tier,requestedAt:Math.min(item.requestedAt,now),upgradedBy:actor,upgradedAt:now,upgradeHistory:[...(item.upgradeHistory||[]),{from:item.tier||'standard',to:tier,actor,at:now}]});
+ return change(guildId,id,{tier,requestedAt:manualDate(item)??Math.min(item.requestedAt,now),upgradedBy:actor,upgradedAt:now,upgradeHistory:[...(item.upgradeHistory||[]),{from:item.tier||'standard',to:tier,actor,at:now}]});
 }
 function cancel(guildId,id){const x=state(guildId).items.find(x=>x.id===Number(id));if(!x||x.status!=='queued')return false;change(guildId,id,{status:'cancelled',cancelledAt:Date.now()});return true;}
 function recordPanel(guildId,type,channelId,messageId,giveawayChannelId){mutate(guildId,s=>{s.panels={shared:{channelId,messageId}};if(giveawayChannelId)s.giveawayChannelId=giveawayChannelId;return s;});}
@@ -141,13 +158,13 @@ function panelPayload(cfg,guildId,type){
  block('### Live queue\n**'+all.length+'** pending · **'+all.filter(x=>x.kind==='ad').length+'** ads · **'+all.filter(x=>x.kind==='giveaway').length+'** giveaways'+(blocked?'\n⚠️ Posting paused for delivery verification.':''));
  if(!all.length)block('No sponsorships are currently waiting. Your booking could be next.');
  else{
-  const lines=all.slice(0,10).map(x=>'**#'+x.position+' — '+clean(x.server,70)+'**\n'+(x.kind==='ad'?'Advertisement':'Sponsored giveaway')+' · '+(x.tier||'standard').toUpperCase()+' · '+(x.pingType==='everyone'?'Everyone':x.pingType==='here'?'Here':x.pingType)+'\n'+(x.status==='queued'?'Estimated: <t:'+Math.floor(x.due/1000)+':F>':'Awaiting ownership review'));
+  const lines=all.slice(0,10).map(x=>'**#'+x.position+' — '+clean(x.server,70)+'**\n'+(x.kind==='ad'?'Advertisement':'Sponsored giveaway')+' · '+(x.tier||'standard').toUpperCase()+' · '+(x.pingType==='everyone'?'Everyone':x.pingType==='here'?'Here':x.pingType)+'\n'+(x.status==='queued'?(manualDate(x)!==null?'Manual date: <t:':'Estimated: <t:')+Math.floor(x.due/1000)+':F>':'Awaiting ownership review'));
   block(lines.join('\n\n')+(all.length>10?'\n\n-# '+(all.length-10)+' additional bookings.':''));
  }
  divider();
  block('### Posting options\n**Standard** — Regular queue.\n**Priority · 350 Robux** — Skip standard bookings and take the next regular slot.\n**Instant · 499 Robux** — Posts today, or the following available calendar day if today is occupied.');
  divider();
- block('### Scheduling rules\n**Everyone ping:** 5-day cooldown\n**Here ping:** 3-day cooldown\nInstant overrides the cooldown and shifts the remaining schedule. Dates are estimates, not guaranteed reservations.');
+ block('### Scheduling rules\n**Everyone ping:** 5-day cooldown\n**Here ping:** 3-day cooldown\nInstant overrides the cooldown and shifts the remaining schedule. Ownership can set a fixed manual date that bypasses cooldowns. Automatic dates are estimates.');
  block('-# To purchase a sponsorship or upgrade, open a Marketplace ticket in the Support Center: <#1497580809752805456>.');
  const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sponsor_calculator').setLabel('Queue Calculator').setEmoji('🧮').setStyle(ButtonStyle.Primary));
  return withFooter({flags:MessageFlags.IsComponentsV2,components:[box,row],allowedMentions:{parse:[]}},cfg);
@@ -291,7 +308,8 @@ async function tickGuild(client,guildId){
   if(channel?.guildId===guildId&&channel.send){
    const permissions=channel.permissionsFor?.(client.user.id);
    const canPost=!permissions||(permissions.has('SendMessages')&&permissions.has('EmbedLinks')&&(!['everyone','here'].includes(x.pingType)||permissions.has('MentionEveryone')));
-   if(canPost&&schedule(state(guildId))[0]?.id===x.id&&state(guildId).items.find(y=>y.id===x.id)?.status==='queued'&&!state(guildId).items.some(y=>['review','posting'].includes(y.status))){
+   const current=schedule(state(guildId))[0];
+   if(canPost&&current?.id===x.id&&current.due<=Date.now()&&state(guildId).items.find(y=>y.id===x.id)?.status==='queued'&&!state(guildId).items.some(y=>['review','posting'].includes(y.status))){
     change(guildId,x.id,{status:'posting',attemptAt:Date.now()});
     // Confirm the posting marker before contacting Discord, so a host reset
     // cannot silently restore a queued booking that was already delivered.
@@ -331,4 +349,4 @@ function start(client){
  const run=async()=>{for(const id of client.guilds.cache.keys())try{await tickGuild(client,id);}catch(e){console.error('[sponsoredQueue]',e.message);}};
  run();const timer=setInterval(run,60000);timer.unref?.();
 }
-module.exports={state,schedule,gap,persist,DATE_HELP,estimate,calculatorPayload,ticketFor,upgrade,captureChanges,queueNoticePayload,TIERS,localDay,nextDay,paidBanner,parseDate,add,change,cancel,markPosted,recordPanel,panelPayload,refresh,notifyPositions,tickGuild,start};
+module.exports={state,schedule,gap,manualDate,reschedule,persist,DATE_HELP,estimate,calculatorPayload,ticketFor,upgrade,captureChanges,queueNoticePayload,TIERS,localDay,nextDay,paidBanner,parseDate,add,change,cancel,markPosted,recordPanel,panelPayload,refresh,notifyPositions,tickGuild,start};

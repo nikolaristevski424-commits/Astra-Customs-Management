@@ -44,9 +44,9 @@ const data=new SlashCommandBuilder().setName('paid').setDescription('Manage the 
  .addSubcommand(s=>s.setName('backup').setDescription('Confirm the sponsorship queue is saved in the database'))
  .addSubcommand(s=>s.setName('queue').setDescription('View all scheduled sponsorships privately').addIntegerOption(o=>o.setName('page').setDescription('Page number').setMinValue(1)))
  .addSubcommand(s=>s.setName('cancel').setDescription('Cancel a queued sponsorship').addIntegerOption(o=>o.setName('id').setDescription('Sponsorship ID').setRequired(true)))
- .addSubcommand(s=>s.setName('reschedule').setDescription('Change the earliest posting date of a queued booking')
+ .addSubcommand(s=>s.setName('reschedule').setDescription('Set a fixed posting date or return a booking to automatic scheduling')
   .addIntegerOption(o=>o.setName('id').setDescription('Booking ID from /paid queue').setRequired(true))
-  .addStringOption(o=>o.setName('date').setDescription('12/10/2026 3 PM, 2026-12-10, or auto (Central time)').setRequired(true)))
+  .addStringOption(o=>o.setName('date').setDescription('Exact date/time (Central), e.g. 12/10/2026 3 PM; auto restores cooldowns').setRequired(true)))
  .addSubcommand(s=>s.setName('link-ticket').setDescription('Link an existing booking to its buyer’s marketplace ticket')
   .addIntegerOption(o=>o.setName('id').setDescription('Booking ID').setRequired(true))
   .addChannelOption(o=>o.setName('ticket').setDescription('Buyer’s open marketplace ticket').addChannelTypes(ChannelType.GuildText).setRequired(true)))
@@ -64,14 +64,11 @@ module.exports={data,async execute(i){
  await i.deferReply({flags:MessageFlags.Ephemeral});
  if(sub==='backup'){const count=queue.state(guildId).items.length;return i.editReply('Sponsorship records: '+count+await queue.persist());}
  if(sub==='reschedule'){
-  const id=i.options.getInteger('id',true),item=queue.state(guildId).items.find(x=>x.id===id);
-  if(!item||item.status!=='queued')return i.editReply('Only queued bookings can be rescheduled.');
-  const date=i.options.getString('date',true),requestedAt=queue.parseDate(date);
-  if(requestedAt===null)return i.editReply(queue.DATE_HELP);
-  if(!/^auto(?:matic)?$/i.test(date.trim())&&requestedAt<Date.now())return i.editReply('Choose a future posting date or type auto.');
-  queue.change(guildId,id,{requestedAt,rescheduledBy:i.user.id,rescheduledAt:Date.now()});
+  const id=i.options.getInteger('id',true),date=i.options.getString('date',true);
+  let item;
+  try{item=queue.reschedule(guildId,id,date,i.user.id);}catch(e){return i.editReply(e.message);}
   const entry=queue.schedule(queue.state(guildId)).find(x=>x.id===id);
-  await i.editReply('Booking #'+id+' updated. Position #'+entry.position+' · estimated posting <t:'+Math.floor(entry.due/1000)+':F>. Existing cooldowns still apply.'+await queue.persist());
+  await i.editReply('Booking #'+id+' updated. Position #'+entry.position+' · '+(queue.manualDate(item)!==null?'fixed manual posting <t:'+Math.floor(entry.due/1000)+':F>':'automatic estimated posting <t:'+Math.floor(entry.due/1000)+':F>')+'. '+(queue.manualDate(item)!==null?'This booking bypasses the automatic cooldown.':'Automatic cooldowns restored.')+await queue.persist());
   await queue.tickGuild(i.client,guildId);return;
  }
  if(sub==='link-ticket'){
