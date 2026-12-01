@@ -238,3 +238,44 @@ test('publication waits for the database posting marker and does not send if syn
   assert.equal(queue.state(guildId).items.find(x=>x.id===item.id).status,'queued');
  }finally{store.flushStore=original;}
 });
+
+test('manual dates ignore cooldown and retain exact times across other bookings and tier upgrades',()=>{
+ const t=Date.UTC(2026,11,1,18),fixed=t+3600000;
+ const items=[{id:1,status:'queued',requestedAt:t,pingType:'here'},{id:2,status:'queued',requestedAt:fixed,manualAt:fixed,pingType:'everyone'},{id:3,status:'queued',requestedAt:t+2*3600000,manualAt:t+2*3600000,pingType:'here',tier:'instant'}];
+ const s={items,lastPostedAt:t,lastPing:'everyone'};
+ const result=queue.schedule(s,t);
+ assert.deepEqual(result.map(x=>x.id),[2,3,1]);
+ assert.deepEqual(result.map(x=>x.due),[fixed,t+2*3600000,t+2*3600000+3*DAY]);
+ assert.equal(queue.schedule(s,t+3*3600000)[0].due,fixed);
+ assert.equal(queue.manualDate({requestedAt:fixed,rescheduledAt:t}),fixed);
+ assert.equal(queue.manualDate({requestedAt:fixed,rescheduledAt:t,manualAt:null}),null);
+ const guildId='manual-reschedule-test';
+ const record=queue.add(guildId,{buyerId:'123456789012345678',kind:'ad',requestedAt:t,pingType:'here'});
+ queue.reschedule(guildId,record.id,new Date(fixed).toISOString(),'owner',t);
+ assert.equal(queue.upgrade(guildId,record.id,'instant','owner',t).requestedAt,fixed);
+ assert.equal(queue.manualDate(queue.state(guildId).items[0]),fixed);
+ queue.reschedule(guildId,record.id,'auto','owner',t);
+ assert.equal(queue.manualDate(queue.state(guildId).items[0]),null);
+ assert.throws(()=>queue.reschedule(guildId,record.id,'2020-01-01','owner',t),/future/);
+});
+test('scheduler does not publish when booking is rescheduled during channel lookup',async()=>{
+ const guildId='manual-reschedule-race-test',now=Date.now(),record=queue.add(guildId,{kind:'ad',buyerId:'123456789012345678',server:'Example',body:'Ad',invite:'https://discord.gg/example',requestedAt:now-1000,pingType:'none'});
+ let sent=0;
+ const client={user:{id:'bot'},channels:{fetch:async()=>{queue.reschedule(guildId,record.id,new Date(now+DAY).toISOString(),'owner');return {guildId,send:async()=>{sent++;}};}},users:{fetch:async()=>({send:async()=>{}})}};
+ await queue.tickGuild(client,guildId);
+ assert.equal(sent,0);assert.equal(queue.state(guildId).items[0].status,'queued');
+});
+test('giveaway start posts sponsored giveaways immediately with no queue entry or queue cooldown changes',async()=>{
+ const command=require('../commands/giveaway'),giveaways=require('../utils/giveaways'),{ChannelType}=require('discord.js');
+ const options=command.data.toJSON().options.find(o=>o.name==='start').options;
+ assert.ok(!options.some(o=>['buyer','date','tier','ticket'].includes(o.name)));
+ const guildId='direct-sponsored-giveaway-test',user={id:'123456789012345678'},posts=[],replies=[];
+ const channel={id:'123456789012345679',guildId,type:ChannelType.GuildText,send:async payload=>{posts.push(payload);return{id:'123456789012345680',channelId:channel.id,url:'https://discord.com/channels/guild/channel/message'};}};
+ const input={prize:'500 Robux',duration:'2d',winners:2,sponsor:'Example',sponsor_invite:'https://discord.gg/example?utm_source=discord',ping:'here',channel};
+ const i={guildId,guild:{ownerId:user.id},user,member:{permissions:{has:()=>false},roles:{cache:new Map()}},channelId:channel.id,client:{channels:{fetch:async()=>channel}},options:{getSubcommand:()=> 'start',getString:k=>input[k]??null,getInteger:k=>input[k]??null,getRole:()=>null,getChannel:k=>input[k]??null},deferReply:async()=>{},editReply:async v=>replies.push(v),reply:async v=>replies.push(v)};
+ const before=JSON.stringify(queue.state(guildId));
+ await command.execute(i);
+ assert.equal(posts.length,1);assert.match(replies[0],/posted immediately/);
+ assert.equal(JSON.stringify(queue.state(guildId)),before);
+ const g=giveaways.find(guildId,1);assert.equal(g.sponsor,'Example');assert.equal(g.sponsorInvite,'https://discord.gg/example');assert.equal(g.messageId,'123456789012345680');assert.equal(g.status,'active');assert.equal(g.winnerCount,2);
+});
