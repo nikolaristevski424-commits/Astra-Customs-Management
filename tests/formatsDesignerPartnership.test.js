@@ -47,3 +47,29 @@ test('designer partnership posts to designated channel once and persists without
  await partner.execute({...i,user:{id:other},member:member(other)},cfg);
  assert.equal(posted.length,1);
 });
+
+test('designer partnership strictly requires explicit executive or ownership access',async()=>{
+ const prev={...process.env};
+ const execRole='123456789012345681',execUser='123456789012345682',ownerRole='123456789012345683',managerRole='123456789012345684',partnerRole='123456789012345685';
+ process.env.EXECUTIVE_ROLE_IDS=execRole;
+ process.env.EXECUTIVE_USER_IDS=execUser;
+ process.env.OWNERSHIP_ROLE_IDS=ownerRole;
+ process.env.OWNERSHIP_USER_IDS='';
+ const config={managerRoleIds:[managerRole],partnershipApplicationAcceptRoleId:[partnerRole]};
+ const i=(id,roles=[],admin=false)=>({guild:{ownerId:owner},user:{id},member:{id,permissions:{has:()=>admin},roles:{cache:new Map(roles.map(r=>[r,{}]))}}});
+ try{
+  assert.equal(partner.allowed(i(owner),config),true);
+  assert.equal(partner.allowed(i(other,[ownerRole]),config),true);
+  assert.equal(partner.allowed(i(other,[execRole]),config),true);
+  assert.equal(partner.allowed(i(execUser),config),true);
+  for(const denied of [i(other),i(other,[managerRole]),i(other,[partnerRole]),i(other,[],true)]){
+   assert.equal(partner.allowed(denied,config),false);
+   let reply;
+   await partner.execute({...denied,reply:async p=>{reply=p;}},config);
+   assert.match(reply.content,/Only Executive Team or Ownership/);
+   assert.equal(reply.flags,64);
+  }
+ }finally{
+  for(const key of ['EXECUTIVE_ROLE_IDS','EXECUTIVE_USER_IDS','OWNERSHIP_ROLE_IDS','OWNERSHIP_USER_IDS'])if(prev[key]===undefined)delete process.env[key];else process.env[key]=prev[key];
+ }
+});
