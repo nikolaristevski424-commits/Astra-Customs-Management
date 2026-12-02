@@ -43,7 +43,7 @@ test('suggestion and designer review commands are registered and controls show s
 
 test('designer review uses only the fixed destination, regardless of stored or environment overrides',async()=>{
  const command=require('../commands/designer');
- assert.deepEqual(command.data.toJSON().options.map(o=>o.name),['review']);
+ assert.deepEqual(command.data.toJSON().options.map(o=>o.name),['review','partnership']);
  assert.equal(command.REVIEW_CHANNEL_ID,'1577099135058710610');
  const guildId='fixed-review-destination-test',designerId='123456789012345678',buyerId='123456789012345679';
  const state=feedback.state(guildId);
