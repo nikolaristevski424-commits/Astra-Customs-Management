@@ -14,6 +14,7 @@ async function roleMembers(guild, roleId) {
 function buildEmbed(cfg, record, memberCount) {
     return baseEmbed(cfg, {
         color: 0x2d8cff,
+        image: 'https://raw.githubusercontent.com/nikolaristevski424-commits/Astra-Customs-Management/main/assets/banners/activity-check-banner.webp',
         title: `${cfg.brandName} | Activity Check`,
         description: `React below to confirm your activity. This check is for <@&${record.roleId}> members.`,
         fields: [
