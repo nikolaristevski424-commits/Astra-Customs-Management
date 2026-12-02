@@ -114,6 +114,7 @@ function supportTicketModal(){
 }
 
 async function handleSelect(interaction) {
+    if(interaction.customId.startsWith('astra_format_'))return require('../commands/formats').handleSelect(interaction);
     if(interaction.customId==='sponsor_calculator_ping'){
         const ping=interaction.values?.[0];
         if(!['here','everyone'].includes(ping))return interaction.reply({content:'Choose a valid ping.',flags:MessageFlags.Ephemeral});
