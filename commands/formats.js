@@ -69,12 +69,18 @@ function menu(cfg,userId){
  card.components.push(new ActionRowBuilder().addComponents(select));
  return card;
 }
+const consumed=new Set();
 async function handleSelect(i){
  const cfg=config.getConfig(i.guildId);
  if(!authorized(i,cfg)||i.customId!=='astra_format_'+i.user.id)return i.reply({content:'Only the authorized staff member who opened this menu can use it.',flags:64});
  const key=i.values?.[0];
  if(!Object.hasOwn(templates,key))return i.reply({content:'Choose a valid format.',flags:64});
  if(!i.channel?.send)return i.reply({content:'This channel cannot receive a format.',flags:64});
+ const keyId=i.message.id;
+ if(consumed.has(keyId))return i.reply({content:'This format menu has already been used. Run /formats again.',flags:64});
+ consumed.add(keyId);
+ // The ephemeral selector expires after Discord's interaction lifetime.
+ const timer=setTimeout(()=>consumed.delete(keyId),15*60*1000);timer.unref?.();
  await i.deferUpdate();
  // Remove the dropdown before sending so accidental double selection does not repost.
  await i.editReply({...makeCard(cfg,{title:'Formats',bannerKey:null,intro:'Selected: **'+templates[key].name+'**.',ephemeral:true}),allowedMentions:{parse:[]}});
