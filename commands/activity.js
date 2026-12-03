@@ -6,6 +6,7 @@ const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, Messa
 const config = require('../utils/config');
 const { isExecutive } = require('../utils/env');
 const activity = require('../utils/activity');
+const store=require('../utils/store');
 const { baseEmbed } = require('../utils/embeds');
 
 async function roleMembers(guild, roleId) {
@@ -18,7 +19,7 @@ function buildEmbed(cfg, record, memberCount) {
         color: 0x2d8cff,
         image: 'https://raw.githubusercontent.com/nikolaristevski424-commits/Astra-Customs-Management/main/assets/banners/activity-check-banner.webp',
         title: `${cfg.brandName} | Activity Check`,
-        description: `React below to confirm your activity. This check is for <@&${record.roleId}> members.`,
+        description: `Click the activity confirmation button below to save your response. This check is for <@&${record.roleId}> members.`,
         fields: [
             { name: 'Role', value: `<@&${record.roleId}>`, inline: true },
             { name: 'Members with role', value: `${memberCount}`, inline: true },
@@ -36,7 +37,7 @@ function buildRow(record) {
     return new ActionRowBuilder().addComponents(
         new ButtonBuilder()
             .setCustomId(`activity_react_${record.id}`)
-            .setLabel(record.status === 'completed' ? 'Check Closed' : `Reacted: ${record.voterIds.length}`)
+            .setLabel(record.status === 'completed' ? 'Check Closed' : `Confirm Activity · ${record.voterIds.length}`)
             .setStyle(ButtonStyle.Primary)
             .setEmoji('✅')
             .setDisabled(record.status === 'completed'),
@@ -44,6 +45,46 @@ function buildRow(record) {
     );
 }
 
+// Serialize public card edits; render from the latest durable record rather
+// than a stale copy captured before another member responded.
+const panelEdits=new Map();
+async function refreshPanel(message,guildId,id,cfg,legacyCount=0){
+ const key=guildId+':'+id;
+ const prior=panelEdits.get(key)||Promise.resolve();
+ const next=prior.catch(()=>{}).then(async()=>{
+  const latest=activity.find(guildId,id);
+  if(!latest)throw Error('Activity check no longer exists.');
+  await message.edit(editV2({embeds:[buildEmbed(cfg,latest,latest.targetIds?.length??legacyCount)],components:[buildRow(latest)]},message,cfg));
+ });
+ panelEdits.set(key,next);
+ try{await next;}finally{if(panelEdits.get(key)===next)panelEdits.delete(key);}
+}
+async function handleResponse(i,cfg){
+ const id=i.customId.match(/^activity_react_(\d+)$/)?.[1];
+ const record=id&&activity.find(i.guildId,id);
+ if(!record||record.messageId!==i.message.id||record.channelId!==i.channelId)return i.reply({content:'This activity check control is no longer valid.',flags:64});
+ if(i.user.bot||!(Array.isArray(record.targetIds)?record.targetIds.includes(i.user.id):i.member?.roles?.cache?.has(record.roleId)))return i.reply({content:'Only eligible members can confirm activity on this check.',flags:64});
+ await i.deferReply({flags:64});
+ // Recheck and save after acknowledging the interaction. addVote is
+ // synchronous and deduplicates IDs, even if two clicks arrive together.
+ let updated;
+ try{updated=activity.addVote(i.guildId,id,i.user.id);}catch(e){
+  console.error('[activity] Response storage failed:',e.message);
+  return i.editReply('Your response could not be confirmed. Please retry or contact management.');
+ }
+ if(!updated)return i.editReply('This activity check is closed.');
+ let confirmation;
+ try{
+  const sync=await store.flushStore('activityChecks');
+  confirmation=sync.saved?'✅ Your activity response is saved to Supabase.':'✅ Your activity response is saved locally. Cloud storage is not configured.';
+ }catch(e){
+  console.warn('[activity] Response cloud confirmation pending:',e.message);
+  confirmation='Your response is recorded locally, but database confirmation is pending. Please notify management if this persists.';
+ }
+ try{await refreshPanel(i.message,i.guildId,id,cfg);}
+ catch(e){console.warn('[activity] Response panel refresh failed:',e.message);confirmation+=' The public card could not refresh; management can use /activity refresh.';}
+ return i.editReply(confirmation);
+}
 function canView(i,cfg){
  return !!i.member&&(isOwner(i)||isExecutive(i.member)||perms.isManager(i.member,cfg));
 }
@@ -84,7 +125,7 @@ async function handleRoster(i,cfg){
  return pageMatch?i.update(payload):i.reply({...payload,flags:MessageFlags.Ephemeral});
 }
 module.exports = {
-    roster,rosterPayload,handleRoster,canView,
+    roster,rosterPayload,handleRoster,canView,handleResponse,refreshPanel,
     buildEmbed,
     buildRow,
     roleMembers,
@@ -106,8 +147,7 @@ module.exports = {
                 if(channel?.guildId!==interaction.guildId)throw Error('Invalid activity check channel.');
                 const message=await channel.messages.fetch(record.messageId);
                 if(message.author.id!==interaction.client.user.id)throw Error('Original check is not bot-authored.');
-                const latest=activity.find(interaction.guildId,record.id);
-                await message.edit(editV2({embeds:[buildEmbed(cfg,latest,latest.targetIds?.length||0)],components:[buildRow(latest)]},message,cfg));
+                await refreshPanel(message,interaction.guildId,record.id,cfg);
                 return interaction.editReply('Original activity check updated: '+message.url);
             }catch(e){return interaction.editReply('Could not refresh the original activity check: '+e.message);}
         }
@@ -130,6 +170,7 @@ module.exports = {
         const memberCount = members.length;
         let message;
         try {
+            await store.flushStore('activityChecks');
             message = await interaction.channel.send(asV2({ embeds: [buildEmbed(cfg, record, memberCount)], components: [buildRow(record)] },cfg));
         } catch (error) {
             activity.cancel(interaction.guildId, record.id);
@@ -137,6 +178,8 @@ module.exports = {
             return interaction.editReply('The activity check could not be posted. No infraction will be issued for this check.');
         }
         activity.attachMessage(interaction.guildId, record.id, message.id, message.channelId, message.createdTimestamp);
-        return interaction.editReply(`Activity check #${record.id} posted for ${role}.`);
+        let note='';
+        try{await store.flushStore('activityChecks');}catch(e){note=' Database sync pending; do not wipe local data.';}
+        return interaction.editReply(`Activity check #${record.id} posted for ${role}.`+note);
     },
 };

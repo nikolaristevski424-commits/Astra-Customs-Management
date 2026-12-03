@@ -7,6 +7,7 @@ const { withFooter } = require('../utils/footerBranding');
 const config = require('../utils/config');
 const serverScope = require('../utils/serverScope');
 const activity = require('../utils/activity');
+const store=require('../utils/store');
 const loa=require('../utils/loa');
 const LOA_ROLE_ID='1507411048167112724';
 const hr = require('../utils/hr');
@@ -18,6 +19,10 @@ const CHECK_INTERVAL_MS = 30_000;
 let isProcessing = false;
 
 async function processCheck(client, guildId, guild, cfg, record) {
+    // Never issue non-response Notices while saved activity responses have
+    // an unresolved database write. Retry on the next scheduler pass.
+    await store.flushStore('activityChecks');
+    record=activity.find(guildId,record.id)||record;
     let targetIds = record.targetIds;
     if (!Array.isArray(targetIds)) {
         const members = await guild.members.fetch();
@@ -121,11 +126,7 @@ async function processCheck(client, guildId, guild, cfg, record) {
         try {
             const messageChannel = await client.channels.fetch(record.channelId);
             const message = await messageChannel.messages.fetch(record.messageId);
-            const updatedRecord = activity.find(guildId, record.id);
-            await message.edit(editV2({
-                embeds: [activityCmd.buildEmbed(cfg, updatedRecord, targetIds.length)],
-                components: [activityCmd.buildRow(updatedRecord)],
-            },message,cfg));
+            await activityCmd.refreshPanel(message,guildId,record.id,cfg,targetIds.length);
         } catch (error) {
             console.error(`[activityCheckExpiry] Could not close activity check #${record.id} in guild ${guildId}:`, error.message);
         }
