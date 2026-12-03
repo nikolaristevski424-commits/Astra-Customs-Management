@@ -152,25 +152,7 @@ async function handleButton(interaction) {
     const cfg = config.getConfig(guildId);
 
     if(customId.startsWith('activity_roster_'))return activityCmd.handleRoster(interaction,cfg);
-    if (customId.startsWith('activity_react_')) {
-        const id = customId.replace('activity_react_', '');
-        const record = activityUtil.find(guildId, id);
-        if (!record) return interaction.reply({ content: 'This activity check no longer exists.', ephemeral: true });
-        if (record.status === 'completed' || Date.now() >= (record.deadlineAt || record.createdAt + activityUtil.CHECK_DURATION_MS)) {
-            return interaction.reply({ content: 'This activity check is closed. Responses were due within 24 hours of posting.', ephemeral: true });
-        }
-        const isEligible = record.targetIds
-            ? record.targetIds.includes(interaction.user.id)
-            : interaction.member.roles.cache.has(record.roleId);
-        if (!isEligible) return interaction.reply({ content: 'Only members who had the selected role when this check was posted can react.', ephemeral: true });
-        if (record.voterIds.includes(interaction.user.id)) return interaction.reply({ content: 'You have already counted your activity on this check.', ephemeral: true });
-
-        const updated = activityUtil.addVote(guildId, id, interaction.user.id);
-        if (!updated) return interaction.reply({ content: 'This activity check is closed.', ephemeral: true });
-        const memberCount = record.targetIds?.length || 0;
-        await interaction.update(editV2({ embeds: [activityCmd.buildEmbed(cfg, updated, memberCount)], components: [activityCmd.buildRow(updated)] },interaction.message,cfg));
-        return;
-    }
+    if(customId.startsWith('activity_react_'))return activityCmd.handleResponse(interaction,cfg);
 
     if(customId.startsWith('order_stage_')){
       const match=customId.match(/^order_stage_(\d+)_(paid|working|completed|delivered|cancelled)$/);
