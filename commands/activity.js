@@ -1,6 +1,8 @@
-const {asV2}=require('../utils/componentMessages');
+const {asV2,editV2}=require('../utils/componentMessages');
+const {isOwner}=require('../utils/ownership');
+const perms=require('../utils/permissions');
 const { withFooter } = require('../utils/footerBranding');
-const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
 const config = require('../utils/config');
 const { isExecutive } = require('../utils/env');
 const activity = require('../utils/activity');
@@ -37,21 +39,78 @@ function buildRow(record) {
             .setLabel(record.status === 'completed' ? 'Check Closed' : `Reacted: ${record.voterIds.length}`)
             .setStyle(ButtonStyle.Primary)
             .setEmoji('✅')
-            .setDisabled(record.status === 'completed')
+            .setDisabled(record.status === 'completed'),
+        new ButtonBuilder().setCustomId('activity_roster_'+record.id).setLabel('View Responses').setEmoji('📋').setStyle(ButtonStyle.Secondary)
     );
 }
 
+function canView(i,cfg){
+ return !!i.member&&(isOwner(i)||isExecutive(i.member)||perms.isManager(i.member,cfg));
+}
+function roster(record){
+ const valid=ids=>[...new Set((Array.isArray(ids)?ids:[]).filter(id=>typeof id==='string'&&/^\d{17,22}$/.test(id)))];
+ const targets=Array.isArray(record.targetIds)?valid(record.targetIds):null;
+ const voters=valid(record.voterIds);
+ const eligible=targets?new Set(targets):null;
+ const reacted=eligible?voters.filter(id=>eligible.has(id)):voters;
+ const seen=new Set(reacted),exemptSet=new Set(valid(record.loaExemptUserIds));
+ const exempt=targets?targets.filter(id=>!seen.has(id)&&exemptSet.has(id)):[];
+ const pending=targets?targets.filter(id=>!seen.has(id)&&!exemptSet.has(id)):null;
+ return {reacted,pending,exempt,total:targets?.length??null};
+}
+const PAGE_SIZE=15;
+function rosterPayload(record,userId,page=0){
+ const {reacted,pending,exempt,total}=roster(record);
+ const pages=Math.max(1,Math.ceil(Math.max(reacted.length,pending?.length||0,exempt.length)/PAGE_SIZE));
+ page=Math.max(0,Math.min(pages-1,Number.isInteger(page)?page:0));
+ const list=ids=>ids.slice(page*PAGE_SIZE,(page+1)*PAGE_SIZE).map(id=>'<@'+id+'>').join('\n')||'—';
+ const closed=record.status==='completed'||Date.now()>=(record.deadlineAt||record.createdAt+activity.CHECK_DURATION_MS);
+ const missing=closed?'Did not respond by deadline':'Still needs to respond';
+ const content=['**Activity Check #'+record.id+' · '+(closed?'Closed':'Open')+'**','Role: <@&'+record.roleId+'> · Target members: '+(total??'Unknown'),'**✅ Reacted ('+reacted.length+')**',list(reacted),'**⏳ '+missing+' ('+(pending?.length??'Unknown')+')**',pending?list(pending):'Original target roster was not saved for this older check.',...(exempt.length?['**Recorded LOA exemptions ('+exempt.length+')**',list(exempt)]:[]),'-# Page '+(page+1)+' of '+pages+' · Based on saved responses and the original target roster.'].join('\n');
+ const components=pages>1?[new ActionRowBuilder().addComponents(
+  new ButtonBuilder().setCustomId('activity_roster_page_'+record.id+'_'+Math.max(0,page-1)+'_'+userId+'_prev').setLabel('Previous').setStyle(ButtonStyle.Secondary).setDisabled(page===0),
+  new ButtonBuilder().setCustomId('activity_roster_page_'+record.id+'_'+Math.min(pages-1,page+1)+'_'+userId+'_next').setLabel('Next').setStyle(ButtonStyle.Secondary).setDisabled(page===pages-1))]:[];
+ return {content,components,allowedMentions:{parse:[],users:[],roles:[],repliedUser:false}};
+}
+async function handleRoster(i,cfg){
+ if(!canView(i,cfg))return i.reply({content:'Only management, executives or ownership can view individual activity responses.',flags:64});
+ const pageMatch=i.customId.match(/^activity_roster_page_(\d+)_(\d+)_(\d{17,22})_(?:prev|next)$/);
+ const initial=i.customId.match(/^activity_roster_(\d+)$/);
+ if(!pageMatch&&!initial)return i.reply({content:'Invalid activity check control.',flags:64});
+ if(pageMatch&&pageMatch[3]!==i.user.id)return i.reply({content:'Open your own response list.',flags:64});
+ const record=activity.find(i.guildId,(pageMatch||initial)[1]);
+ if(!record||record.channelId!==i.channelId||(!pageMatch&&record.messageId!==i.message.id))return i.reply({content:'This activity check control is no longer valid.',flags:64});
+ const payload=rosterPayload(record,i.user.id,pageMatch?Number(pageMatch[2]):0);
+ return pageMatch?i.update(payload):i.reply({...payload,flags:MessageFlags.Ephemeral});
+}
 module.exports = {
+    roster,rosterPayload,handleRoster,canView,
     buildEmbed,
     buildRow,
     roleMembers,
     data: new SlashCommandBuilder()
         .setName('activity')
         .setDescription('Create a live role activity check.')
-        .addSubcommand((sub) => sub.setName('check').setDescription('Post a live activity check for a role.').addRoleOption((option) => option.setName('role').setDescription('Role whose members should react').setRequired(true))),
+        .addSubcommand((sub) => sub.setName('check').setDescription('Post a live activity check for a role.').addRoleOption((option) => option.setName('role').setDescription('Role whose members should react').setRequired(true)))
+        .addSubcommand(s=>s.setName('refresh').setDescription('Add current controls to an existing activity check').addIntegerOption(o=>o.setName('id').setDescription('Activity check ID').setRequired(true).setMinValue(1))),
 
     async execute(interaction) {
         const cfg = config.getConfig(interaction.guildId);
+        if(interaction.options.getSubcommand?.()==='refresh'){
+            if(!canView(interaction,cfg))return interaction.reply({content:'Only management, executives or ownership can refresh activity checks.',flags:64});
+            const record=activity.find(interaction.guildId,interaction.options.getInteger('id',true));
+            if(!record?.messageId||!record.channelId)return interaction.reply({content:'No published activity check found with that ID.',flags:64});
+            await interaction.deferReply({flags:64});
+            try{
+                const channel=await interaction.client.channels.fetch(record.channelId);
+                if(channel?.guildId!==interaction.guildId)throw Error('Invalid activity check channel.');
+                const message=await channel.messages.fetch(record.messageId);
+                if(message.author.id!==interaction.client.user.id)throw Error('Original check is not bot-authored.');
+                const latest=activity.find(interaction.guildId,record.id);
+                await message.edit(editV2({embeds:[buildEmbed(cfg,latest,latest.targetIds?.length||0)],components:[buildRow(latest)]},message,cfg));
+                return interaction.editReply('Original activity check updated: '+message.url);
+            }catch(e){return interaction.editReply('Could not refresh the original activity check: '+e.message);}
+        }
         if (!isExecutive(interaction.member)) return interaction.reply({ content: 'Only configured executives can create activity checks.', ephemeral: true });
 
         const role = interaction.options.getRole('role', true);

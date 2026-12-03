@@ -151,6 +151,7 @@ async function handleButton(interaction) {
     const guildId = interaction.guildId;
     const cfg = config.getConfig(guildId);
 
+    if(customId.startsWith('activity_roster_'))return activityCmd.handleRoster(interaction,cfg);
     if (customId.startsWith('activity_react_')) {
         const id = customId.replace('activity_react_', '');
         const record = activityUtil.find(guildId, id);
