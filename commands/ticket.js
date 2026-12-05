@@ -7,6 +7,8 @@ const perms=require('../utils/permissions');
 const {buildTranscript}=require('../utils/ticketClosing');
 const {makeCard,COLORS}=require('../utils/visualSystem');
 const transfer=require('../utils/ticketTransfer');
+const special=require('../utils/specialTickets');
+const {canInfract}=require('../utils/chainOfCommand');
 
 const EPHEMERAL=MessageFlags.Ephemeral;
 const MAX_TRANSCRIPT_BYTES=8 * 1024 * 1024;
@@ -52,6 +54,7 @@ module.exports={
     .addStringOption(o=>o.setName('type').setDescription('New ticket department').setRequired(true).addChoices(...Object.entries(transfer.TYPES).map(([value,name])=>({name,value}))))
     .addStringOption(o=>o.setName('reason').setDescription('Why this ticket is being transferred').setMaxLength(500)))
   .addSubcommand(s=>s.setName('refresh').setDescription('Refresh the original ticket card without sending another message'))
+  .addSubcommand(s=>s.setName('sync-support').setDescription('Repair existing general ticket reviewer access (Management Team+)'))
   .addSubcommand(s=>s.setName('info').setDescription('View details and status of the current ticket'))
   .addSubcommand(s=>s.setName('list').setDescription('View the latest open tickets (staff only)'))
   .addSubcommand(s=>s.setName('stats').setDescription('View ticket workload statistics (managers only)'))
@@ -75,6 +78,12 @@ module.exports={
     const cfg=config.getConfig(interaction.guildId);
     const sub=interaction.options.getSubcommand();
     const isStaff=staff(interaction.member,cfg);
+    if(sub==='sync-support'){
+      if(!canInfract(interaction))return reply(interaction,'Only Management Team and above can sync general ticket access.');
+      await interaction.deferReply({flags:EPHEMERAL});
+      const r=await transfer.syncSupport(interaction.client,interaction.guild,cfg);
+      return interaction.editReply('General tickets: '+r.updated+' updated, '+r.unchanged+' already correct, '+r.skipped+' skipped, '+r.failed+' failed. Private and order tickets unchanged.');
+    }
     if(sub==='stats'){
       if(!perms.isManager(interaction.member,cfg))return reply(interaction,'Only managers can view staff ticket statistics.');
       const all=tickets.list(interaction.guildId),open=all.filter(t=>!t.closedAt);
@@ -84,8 +93,8 @@ module.exports={
       return reply(interaction,'**Astra Customs | Ticket Overview**\nOpen: **'+open.length+'** · Unclaimed: **'+unclaimed.length+'** · Closed: **'+(all.length-open.length)+'**\n'+byPriority+'\n'+byType);
     }
     if(sub==='list'){
-      if(!isStaff)return reply(interaction,'Only ticket staff can view the ticket queue.');
-      const open=tickets.list(interaction.guildId).filter(t=>!t.closedAt)
+      if(!isStaff&&!special.isSupportReviewer(interaction.member))return reply(interaction,'Only ticket staff can view the ticket queue.');
+      const open=tickets.list(interaction.guildId).filter(t=>!t.closedAt&&(isStaff||t.type==='support'))
         .sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
       const lines=open.slice(0,12).map(t=>'<#'+t.channelId+'> · '+(priorities[t.priority]||priorities.normal)+
         ' · '+(t.claimedBy?'Claimed <@'+t.claimedBy+'>':'Unclaimed'));
@@ -130,7 +139,7 @@ module.exports={
       catch(error){console.warn('[ticket] Assignment card refresh:',error.message);}
       return interaction.editReply((sub==='claim'?'You claimed this ticket.':'Ticket unclaimed and available for reassignment.')+(refreshed?'':' The original card could not be refreshed; use /ticket refresh.'));
     }
-    if(!isStaff)return reply(interaction,'Only ticket staff or managers may change ticket settings or download transcripts.');
+    if(!isStaff&&!(ticket.type==='support'&&special.isSupportReviewer(interaction.member)))return reply(interaction,'Only ticket staff or managers may change ticket settings or download transcripts.');
     if(sub==='lock'||sub==='unlock'){
       const locked=sub==='lock';
       if(!!ticket.locked===locked)return reply(interaction,locked?'Ticket is already locked.':'Ticket is already unlocked.');
