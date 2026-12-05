@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const tickets = require('./tickets');
 const specialTickets = require('./specialTickets');
+const orderClosure=require('./orderClosure');
 
 async function buildTranscript(channel) {
     const messages = [];
@@ -32,6 +33,8 @@ async function closeTicket(client, guildId, cfg, channelId, closedBy) {
     const ticket = await tickets.getOrRecover(guildId, channelId, client, cfg);
     if (!ticket || ticket.closedAt || ticket.closingAt) return false;
 
+    if(orderClosure.isOrder(ticket)&&!await orderClosure.verifyActor(client,guildId,closedBy))return false;
+
     const channel = await client.channels.fetch(channelId).catch((error) => {
         console.error(`[tickets] Could not fetch ticket ${channelId} before closing:`, error.message);
         return null;
@@ -41,6 +44,10 @@ async function closeTicket(client, guildId, cfg, channelId, closedBy) {
         return false;
     }
 
+    // Also protect a legacy record whose channel topic identifies an order.
+    if(require('./ticketRecovery').parseTopic(channel.topic)?.type==='order'&&!orderClosure.isOrder(ticket)&&!await orderClosure.verifyActor(client,guildId,closedBy))return false;
+    const latest=tickets.get(guildId,channelId);
+    if(!latest||latest.closedAt||latest.closingAt)return false;
     tickets.update(guildId, channelId, { closingAt: Date.now() });
 
     let transcript;
