@@ -1,6 +1,7 @@
 const {ChannelType,OverwriteType,PermissionsBitField,MessageFlags}=require('discord.js');
 const tickets=require('./tickets');
 const special=require('./specialTickets');
+const capacity=require('./ticketCapacity');
 const recovery=require('./ticketRecovery');
 const cards=require('./ticketCards');
 const queue=require('./sponsoredQueue');
@@ -118,7 +119,7 @@ async function syncSupport(client,guild,cfg){
    const channel=await client.channels.fetch(record.channelId,{force:true});
    const latest=tickets.get(guild.id,record.channelId);
    const meta=recovery.parseTopic(channel?.topic);
-   if(!latest||latest.type!=='support'||latest.closedAt||latest.closingAt||latest.orderId||channel?.guildId!==guild.id||channel.type!==ChannelType.GuildText||!cfg.ticketCategoryId||channel.parentId!==cfg.ticketCategoryId||(meta&&(meta.type!=='support'||meta.userId!==latest.userId))){result.skipped++;continue;}
+   if(!latest||latest.type!=='support'||latest.closedAt||latest.closingAt||latest.orderId||channel?.guildId!==guild.id||channel.type!==ChannelType.GuildText||!cfg.ticketCategoryId||!capacity.matchesParent(guild.id,cfg.ticketCategoryId,channel.parentId)||(meta&&(meta.type!=='support'||meta.userId!==latest.userId))){result.skipped++;continue;}
    if(!meta){
     const card=await findCard(channel,latest,client.user.id);
     if(!card||recovery.botCard([card],channel.id,client.user.id)?.type!=='support'){result.skipped++;continue;}
