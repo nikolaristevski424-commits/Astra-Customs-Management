@@ -3,6 +3,7 @@ const {ActionRowBuilder,StringSelectMenuBuilder,ModalBuilder,TextInputBuilder,Te
 const config=require('./config'), tickets=require('./tickets'), orders=require('./orders'), progress=require('./orderProgress');
 const catalog=require('./catalog'), service=require('./serviceAvailability');
 const orderCategories=require('./orderCategories');
+const capacity=require('./ticketCapacity');
 const TERMS='https://astra-customs-terms.vercel.app/';
 const SHOP='https://www.roblox.com/games/102262993580557/Astra-Customs-Shop';
 const ephemeral=MessageFlags.Ephemeral;
@@ -54,7 +55,7 @@ async function modal(interaction){
  const allow=[PermissionsBitField.Flags.ViewChannel,PermissionsBitField.Flags.SendMessages,PermissionsBitField.Flags.ReadMessageHistory];
  let channel;
  try{
-  channel=await guild.channels.create({
+  channel=await capacity.create(guild,parent.id,{
    name:('order-'+p.type+'-'+interaction.user.username).toLowerCase().replace(/[^a-z0-9-]/g,'-').slice(0,90),
    type:ChannelType.GuildText,parent:parent.id,
    topic:require('./ticketRecovery').topicFor({type:'order',userId:interaction.user.id}),permissionOverwrites:[
@@ -62,7 +63,7 @@ async function modal(interaction){
     {id:interaction.user.id,allow},...roles.map(id=>({id,allow}))
    ]
   });
- }catch(error){console.error('[orderFlow] Channel creation failed',error);return interaction.editReply('Could not open the order. Check the bot Manage Channels permission and order category configuration.');}
+ }catch(error){console.error('[orderFlow] Channel creation failed',error);return interaction.editReply(capacity.friendly(error));}
  const quantity=qty, total=catalog.estimate(p,qty),price=total===null?'Custom quote — designer confirmation required':'R$'+total+' ('+qty+' × R$'+p.price+')';
  const date=interaction.fields.getTextInputValue('deadline').slice(0,100);
  const budget=interaction.fields.getTextInputValue('budget')||'Not provided';
