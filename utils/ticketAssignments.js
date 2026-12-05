@@ -2,6 +2,7 @@ const tickets=require('./tickets');
 const orders=require('./orders');
 const progress=require('./orderProgress');
 const transfer=require('./ticketTransfer');
+const special=require('./specialTickets');
 const perms=require('./permissions');
 const {isOwner}=require('./ownership');
 
@@ -15,7 +16,7 @@ function change(i,cfg,channelId,action){
  const assignee=order?.designerId||ticket.claimedBy;
  if(action==='claim'){
   const role=(ticket.staffRoleIds||[]).some(id=>i.member.roles?.cache?.has(id));
-  if(!isOwner(i)&&!perms.isManager(i.member,cfg)&&!role&&
+  if(!isOwner(i)&&!perms.isManager(i.member,cfg)&&!role&&!(ticket.type==='support'&&special.isSupportReviewer(i.member))&&
      !((ticket.type==='support'||ticket.type==='order')&&(perms.isTicketStaff(i.member,cfg)||perms.isStaff(i.member,cfg))))
    throw Error('Only authorized reviewers or designers can claim this ticket.');
   if(assignee)throw Error('This ticket is already claimed.');
