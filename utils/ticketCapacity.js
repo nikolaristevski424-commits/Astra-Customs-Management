@@ -44,8 +44,8 @@ async function withParent(guild,baseId,operation){
    store.update(STORE,guild.id,{},s=>{s[baseId]=[...new Set([...(s[baseId]||[]),String(parent.id)])];return s;});
    // Persist the parent mapping before opening a customer channel. Local
    // storage is retained on cloud failure; do not open an untracked channel.
-   await store.flushStore(STORE);
   }
+  if(parent.id!==base.id)await store.flushStore(STORE);
   return operation(parent.id);
  });
  locks.set(key,next);
