@@ -2,7 +2,7 @@ const { withFooter } = require('../utils/footerBranding');
 const { SlashCommandBuilder } = require('discord.js');
 const config = require('../utils/config');
 const hr = require('../utils/hr');
-const perms = require('../utils/permissions');
+const {canInfract}=require('../utils/chainOfCommand');
 const { sendInfractionMessages } = require('../utils/infractionMessages');
 const { updateStatusPanel } = require('../utils/statusPanel');
 const staffDiscipline = require('../services/staffDiscipline');
@@ -33,8 +33,8 @@ module.exports = {
         const guildId = interaction.guildId;
         const cfg = config.getConfig(guildId);
 
-        if (!perms.isHR(interaction.member, cfg)) {
-            return interaction.reply({ content: "You don't have permission to use this command.", ephemeral: true });
+        if (!canInfract(interaction)) {
+            return interaction.reply({ content: "Only Management Team and above may use infraction commands.", ephemeral: true });
         }
 
         const sub = interaction.options.getSubcommand();
