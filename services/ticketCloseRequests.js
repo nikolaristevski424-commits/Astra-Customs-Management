@@ -2,6 +2,7 @@ const { withFooter } = require('../utils/footerBranding');
 const config = require('../utils/config');
 const serverScope = require('../utils/serverScope');
 const tickets = require('../utils/tickets');
+const orderClosure=require('../utils/orderClosure');
 const { closeTicket } = require('../utils/ticketClosing');
 
 const CHECK_INTERVAL_MS = 30_000;
@@ -18,7 +19,21 @@ async function processDueRequests(client, now = Date.now()) {
             const cfg = config.getConfig(guildId);
             for (const ticket of tickets.list(guildId)) {
                 const request = ticket.closeRequest;
-                if (!request || request.status !== 'pending' || request.deadlineAt > now) continue;
+                if(!request||ticket.closedAt)continue;
+                // Cancel existing timed order closures even before their deadline.
+                // A past auto-closing marker must never resume automatically.
+                if(orderClosure.isOrder(ticket)&&['pending','auto-closing'].includes(request.status)){
+                    tickets.update(guildId,ticket.channelId,{closeRequest:{...request,status:'kept-open',resolvedAt:now,resolvedBy:'order-closure-policy'}});
+                    if(request.messageId){
+                        try{
+                            const channel=await client.channels.fetch(ticket.channelId);
+                            const message=await channel?.messages?.fetch(request.messageId);
+                            if(message)await message.edit(withFooter({content:orderClosure.NO_AUTO,components:[],allowedMentions:{parse:[]}}));
+                        }catch(e){console.warn('[ticketCloseRequests] Could not update cancelled order close request:',e.message);}
+                    }
+                    continue;
+                }
+                if(request.status!=='pending'||request.deadlineAt>now)continue;
 
                 tickets.update(guildId, ticket.channelId, {
                     closeRequest: { ...request, status: 'auto-closing', resolvedAt: now },

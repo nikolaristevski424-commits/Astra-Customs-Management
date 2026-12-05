@@ -29,6 +29,7 @@ const specialTickets = require('../utils/specialTickets');
 const {isTicketPanel}=require('../utils/ticketEntryGuard');
 const ticketCards = require('../utils/ticketCards');
 const ticketTransfer = require('../utils/ticketTransfer');
+const orderClosure=require('../utils/orderClosure');
 const {isOwner}=require('../utils/ownership');
 const orderCategories = require('../utils/orderCategories');
 const SUPPORT_REVIEW_ROLE_ID='1497415634915561603';
@@ -589,7 +590,8 @@ async function handleButton(interaction) {
         if (!ticket || ticket.closedAt || interaction.channelId !== channelId) {
             return interaction.reply({ content: 'This ticket is no longer open.', ephemeral: true });
         }
-        if (!canManageTicket(interaction.member, ticket, cfg, interaction.user.id)) {
+        if(orderClosure.isOrder(ticket))return interaction.reply({content:orderClosure.NO_AUTO,flags:64});
+        if (!canManageTicket(interaction.member, ticket, cfg, interaction.user.id,interaction)) {
             return interaction.reply({ content: 'Only the ticket opener or ticket staff can respond to this close request.', ephemeral: true });
         }
         if (ticket.closeRequest?.status !== 'pending') {
@@ -619,7 +621,8 @@ async function handleButton(interaction) {
         }
         const specialTeam=(ticket.type==='support'||!!specialTickets.routing(ticket.type)) &&
             (ticket.staffRoleIds||[]).some(roleId=>interaction.member?.roles?.cache?.has(roleId));
-        if (!perms.isTicketStaff(interaction.member,cfg) && !perms.isManager(interaction.member,cfg) &&
+        if(orderClosure.isOrder(ticket)&&!orderClosure.canCloseOrder(interaction))return interaction.reply({content:orderClosure.DENIED,flags:64});
+        if (!orderClosure.isOrder(ticket) && !perms.isTicketStaff(interaction.member,cfg) && !perms.isManager(interaction.member,cfg) &&
             !specialTeam && !(ticket.type==='support'&&specialTickets.isSupportReviewer(interaction.member)) && interaction.user.id!=='1255248600850497568') {
             return interaction.reply({content:'Only authorized ticket reviewers or managers can close a ticket instantly.',flags:MessageFlags.Ephemeral});
         }
@@ -641,7 +644,8 @@ async function handleButton(interaction) {
         if (!ticket || ticket.closedAt || interaction.channelId !== channelId) {
             return interaction.reply({ content: 'This ticket is no longer open.', ephemeral: true });
         }
-        if (!canManageTicket(interaction.member, ticket, cfg, interaction.user.id)) {
+        if(orderClosure.isOrder(ticket))return interaction.reply({content:orderClosure.NO_AUTO,flags:64});
+        if (!canManageTicket(interaction.member, ticket, cfg, interaction.user.id,interaction)) {
             return interaction.reply({ content: 'Only the ticket opener or ticket staff can close this ticket.', ephemeral: true });
         }
         if (ticket.closeRequest?.status !== 'pending') {
@@ -668,7 +672,8 @@ async function handleButton(interaction) {
     if (customId.startsWith('ticket_close_confirm_')) {
         const channelId = customId.replace('ticket_close_confirm_', '');
         const ticket = await tickets.getOrRecover(guildId,channelId,interaction.client,cfg,interaction.channel);
-        if (!ticket || ticket.closedAt || interaction.channelId !== channelId || !canManageTicket(interaction.member, ticket, cfg, interaction.user.id)) {
+        if(orderClosure.isOrder(ticket)&&!orderClosure.canCloseOrder(interaction))return interaction.reply({content:orderClosure.DENIED,flags:64});
+        if (!ticket || ticket.closedAt || interaction.channelId !== channelId || !canManageTicket(interaction.member, ticket, cfg, interaction.user.id,interaction)) {
             return interaction.reply({ content: 'You do not have permission to close this ticket.', ephemeral: true });
         }
         await interaction.update(withFooter({ content: 'Closing this ticket and preparing the transcript...', components: [] }));
@@ -679,7 +684,8 @@ async function handleButton(interaction) {
     if (customId.startsWith('ticket_close_cancel_')) {
         const channelId = customId.replace('ticket_close_cancel_', '');
         const ticket = await tickets.getOrRecover(guildId,channelId,interaction.client,cfg,interaction.channel);
-        if (!ticket || ticket.closedAt || interaction.channelId !== channelId || !canManageTicket(interaction.member, ticket, cfg, interaction.user.id)) {
+        if(orderClosure.isOrder(ticket)&&!orderClosure.canCloseOrder(interaction))return interaction.reply({content:orderClosure.DENIED,flags:64});
+        if (!ticket || ticket.closedAt || interaction.channelId !== channelId || !canManageTicket(interaction.member, ticket, cfg, interaction.user.id,interaction)) {
             return interaction.reply({ content: 'You do not have permission to cancel this close action.', ephemeral: true });
         }
         await interaction.update(withFooter({ content: `Close cancelled by <@${interaction.user.id}>.`, components: [], allowedMentions: { users: [] } }));
@@ -689,14 +695,15 @@ async function handleButton(interaction) {
     if (customId.startsWith('ticket_close_')) {
         const channelId = customId.replace('ticket_close_', '');
         const ticket = await tickets.getOrRecover(guildId,channelId,interaction.client,cfg,interaction.channel);
-        if (!ticket || ticket.closedAt || interaction.channelId !== channelId || !canManageTicket(interaction.member, ticket, cfg, interaction.user.id)) {
+        if(orderClosure.isOrder(ticket)&&!orderClosure.canCloseOrder(interaction))return interaction.reply({content:orderClosure.DENIED,flags:64});
+        if (!ticket || ticket.closedAt || interaction.channelId !== channelId || !canManageTicket(interaction.member, ticket, cfg, interaction.user.id,interaction)) {
             return interaction.reply({ content: 'You do not have permission to close this ticket.', ephemeral: true });
         }
         const row = new ActionRowBuilder().addComponents(
             new ButtonBuilder().setCustomId(`ticket_close_confirm_${channelId}`).setLabel('Confirm Close').setStyle(ButtonStyle.Danger),
             new ButtonBuilder().setCustomId(`ticket_close_cancel_${channelId}`).setLabel('Cancel').setStyle(ButtonStyle.Secondary),
         );
-        return interaction.reply(withFooter({ content: 'Are you sure you want to close this ticket?', components: [row], ephemeral: false }));
+        return interaction.reply(withFooter({ content: 'Are you sure you want to close this ticket?', components: [row], ephemeral: orderClosure.isOrder(ticket) }));
     }
 
     // ---- Quality control: accept/deny ----
@@ -717,7 +724,8 @@ async function handleButton(interaction) {
     }
 }
 
-function canManageTicket(member, ticket, cfg, userId) {
+function canManageTicket(member, ticket, cfg, userId,interaction) {
+    if(orderClosure.isOrder(ticket))return orderClosure.canCloseOrder(interaction);
     return userId === ticket.userId || userId === '1255248600850497568'
         || perms.isTicketStaff(member, cfg) || perms.isManager(member,cfg)
         || (ticket.staffRoleIds||[]).some(roleId=>member?.roles?.cache?.has(roleId))
