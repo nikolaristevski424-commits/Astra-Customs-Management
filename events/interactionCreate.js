@@ -617,10 +617,10 @@ async function handleButton(interaction) {
         if (!ticket || ticket.closedAt || interaction.channelId !== channelId) {
             return interaction.reply({content:'This is not an open ticket.',flags:MessageFlags.Ephemeral});
         }
-        const specialTeam=!!specialTickets.routing(ticket.type) &&
+        const specialTeam=(ticket.type==='support'||!!specialTickets.routing(ticket.type)) &&
             (ticket.staffRoleIds||[]).some(roleId=>interaction.member?.roles?.cache?.has(roleId));
         if (!perms.isTicketStaff(interaction.member,cfg) && !perms.isManager(interaction.member,cfg) &&
-            !specialTeam && interaction.user.id!=='1255248600850497568') {
+            !specialTeam && !(ticket.type==='support'&&specialTickets.isSupportReviewer(interaction.member)) && interaction.user.id!=='1255248600850497568') {
             return interaction.reply({content:'Only authorized ticket reviewers or managers can close a ticket instantly.',flags:MessageFlags.Ephemeral});
         }
         if (ticket.closingAt) {
@@ -720,7 +720,8 @@ async function handleButton(interaction) {
 function canManageTicket(member, ticket, cfg, userId) {
     return userId === ticket.userId || userId === '1255248600850497568'
         || perms.isTicketStaff(member, cfg) || perms.isManager(member,cfg)
-        || (ticket.staffRoleIds||[]).some(roleId=>member?.roles?.cache?.has(roleId));
+        || (ticket.staffRoleIds||[]).some(roleId=>member?.roles?.cache?.has(roleId))
+        || (ticket.type==='support'&&specialTickets.isSupportReviewer(member));
 }
 
 function ticketStaffRoles(guild, cfg) {
@@ -820,8 +821,7 @@ async function handleModal(interaction) {
                 allow:[PermissionsBitField.Flags.ViewChannel,PermissionsBitField.Flags.SendMessages,PermissionsBitField.Flags.ReadMessageHistory]
             }]:[]),
         ];
-        const ticketStaffRoleIds = interaction.guild.roles.cache.has(SUPPORT_REVIEW_ROLE_ID)
-            ? [SUPPORT_REVIEW_ROLE_ID] : [];
+        const ticketStaffRoleIds = specialTickets.supportRoles(interaction.guild);
         if(!ticketStaffRoleIds.length)
             console.warn('[tickets] General support role '+SUPPORT_REVIEW_ROLE_ID+' missing from Astra guild.');
         for (const roleId of ticketStaffRoleIds) {
@@ -844,7 +844,7 @@ async function handleModal(interaction) {
 
         await channel.send({
             content:'<@'+interaction.user.id+'> **Support assistance requested**'+
-                (ticketStaffRoleIds.length?'\n<@&'+ticketStaffRoleIds[0]+'>':''),
+                (ticketStaffRoleIds.includes(SUPPORT_REVIEW_ROLE_ID)?'\n<@&'+SUPPORT_REVIEW_ROLE_ID+'>':''),
             allowedMentions:{parse:[],users:[interaction.user.id],roles:ticketStaffRoleIds}
         });
         const card=await channel.send(ticketCards.ticket(cfg,{
