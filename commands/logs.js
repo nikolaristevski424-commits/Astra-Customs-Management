@@ -3,6 +3,7 @@ const { SlashCommandBuilder, EmbedBuilder, userMention } = require('discord.js')
 const config = require('../utils/config');
 const hr = require('../utils/hr');
 const perms = require('../utils/permissions');
+const {canInfract}=require('../utils/chainOfCommand');
 
 module.exports = {
     data: new SlashCommandBuilder()
@@ -24,7 +25,7 @@ module.exports = {
         const type = interaction.options.getString('type', true);
 
         // Staff/HR can view anyone's logs; everyone else can only view their own.
-        if (user.id !== interaction.user.id && !perms.isHR(interaction.member, cfg)) {
+        if (user.id !== interaction.user.id && !(type==='infractions'?canInfract(interaction):perms.isHR(interaction.member, cfg))) {
             return interaction.reply({ content: "You don't have permission to view someone else's logs.", ephemeral: true });
         }
 
