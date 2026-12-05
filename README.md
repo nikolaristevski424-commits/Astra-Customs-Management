@@ -787,3 +787,9 @@ utils/       storage, config, permissions, and business logic shared across comm
 assets/      watermark.png (used only by `/watermark style:logo`)
 data/        JSON storage — gitignored, created automatically
 ```
+
+
+## Official Chain of Command — December 5, 2026
+`utils/chainOfCommand.js` records the official owner-supplied team and rank IDs. For `/infract issue`, `/infract void` and viewing another person's infraction logs, Management Team, Executive Team and Ownership (including individual ranks) are explicitly authorized. The actual server owner is also authorized. Administrator alone and legacy HR environment roles do not grant this permission. Self-history remains available. Promotion, payout and other privilege gates retain their existing authorization.
+
+General support tickets allow Supervisory Team/ranks, Management Team+ and the existing private management/report reviewer IDs. Existing general channels are repaired on startup or via `/ticket sync-support`; private and order tickets remain unchanged. No new pings are sent and member-specific overwrites are preserved. No new environment variables or database schema changes are required for these workflows.
