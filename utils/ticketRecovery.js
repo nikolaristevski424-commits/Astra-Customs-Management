@@ -3,6 +3,7 @@ const tickets=require('./tickets');
 const special=require('./specialTickets');
 const orders=require('./orderCategories');
 const serverScope=require('./serverScope');
+const capacity=require('./ticketCapacity');
 const USER_ID=/^\d{16,22}$/;
 
 function topicFor({type,userId,orderId=null}){
@@ -18,10 +19,11 @@ function parseTopic(topic){
 function allowedParent(channel,cfg,type){
     const parent=String(channel?.parentId||channel?.parent?.id||'');
     if(!parent)return false;
-    if(special.TYPES[type])return parent===special.CATEGORY_ID;
-    if(type==='support')return parent===String(cfg.ticketCategoryId||'');
+    const guildId=channel.guildId||channel.guild?.id;
+    if(special.TYPES[type])return capacity.matchesParent(guildId,special.CATEGORY_ID,parent);
+    if(type==='support')return capacity.matchesParent(guildId,cfg.ticketCategoryId,parent);
     return [...Object.values(orders.CATEGORY_BY_SERVICE),cfg.orderCategoryId]
-        .some(id=>id && String(id)===parent);
+        .some(id=>capacity.matchesParent(guildId,id,parent));
 }
 function raw(value){return typeof value?.toJSON==='function'?value.toJSON():value;}
 function botCard(messages,channelId,botId){
