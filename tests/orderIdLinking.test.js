@@ -30,7 +30,7 @@ test('legacy order path stores the same real ledger ID on ticket and initial emb
  let reply, createdOptions;
  const channelId='1999999999999999991',user={id:orderUser,username:'OrderMember'};
  const guild={id:guildId,roles:{everyone:{id:guildId},cache:new Collection()},
-   channels:{fetch:async id=>({id,type:ChannelType.GuildCategory,guildId}),create:async options=>{createdOptions=options;return({
+   channels:{fetch:async id=>id?({id,type:ChannelType.GuildCategory,guildId}):new Map([['1566107772074852524',{id:'1566107772074852524',type:ChannelType.GuildCategory,guildId,name:'Liveries'}]]),create:async options=>{createdOptions=options;return({
       id:channelId,
       send:async payload=>{message=payload;return{id:'1888888888888888888'}}
    })}}};
@@ -108,7 +108,7 @@ test('general support ticket pings only the supplied support role and sends a Co
  const support='1497415634915561603';
  const guild={id:GUILD,roles:{everyone:{id:GUILD},cache:new Collection([
    [support,{id:support}],['1497417569215189103',{id:'1497417569215189103'}]
- ])},channels:{create:async opts=>({id:channelId,send:async payload=>{
+ ] )},channels:{fetch:async()=>new Map([['1531621342611509408',{id:'1531621342611509408',type:ChannelType.GuildCategory,guildId:GUILD,name:'Support'}]]),create:async opts=>({id:channelId,send:async payload=>{
    guild.posts.push(payload);return{id:String(guild.posts.length)}
  }})},posts:[]};
  let response;
