@@ -25,8 +25,8 @@ function controls(order){
  if(order.ticketChannelId)rows.push(new ActionRowBuilder().addComponents(
    new ButtonBuilder().setCustomId((order.designerId?'ticket_unclaim_':'ticket_claim_')+order.ticketChannelId).setLabel(order.designerId?'Unclaim':'Claim Order').setStyle(order.designerId?ButtonStyle.Secondary:ButtonStyle.Primary),
    new ButtonBuilder().setCustomId('ticket_force_unclaim_'+order.ticketChannelId).setLabel('Force Unclaim').setStyle(ButtonStyle.Secondary),
-   new ButtonBuilder().setCustomId('ticket_close_'+order.ticketChannelId).setLabel('Request Close').setStyle(ButtonStyle.Secondary),
-   new ButtonBuilder().setCustomId('ticket_close_instant_'+order.ticketChannelId).setLabel('Staff: Close Instantly').setStyle(ButtonStyle.Danger)
+   new ButtonBuilder().setCustomId('ticket_close_'+order.ticketChannelId).setLabel('Executive: Confirm Close').setStyle(ButtonStyle.Secondary),
+   new ButtonBuilder().setCustomId('ticket_close_instant_'+order.ticketChannelId).setLabel('Executive: Close Now').setStyle(ButtonStyle.Danger)
  ));
  return rows;
 }
@@ -78,7 +78,7 @@ function panel(cfg,order,ticket){
    details,accentColor:state.color,rows:controls(order),
    note:'**ORDER ID**  `#'+order.id+'`  ·  Link payment using `/payment create order_id:'+order.id+'`\n'+
         '**Terms**  https://astra-customs-terms.vercel.app/\n'+
-        'This card updates as your commission progresses.'
+        'This card updates as your commission progresses. Only Executive Team or Ownership can close an order ticket.'
  });
 }
 async function refresh(client,guildId,cfg,order){
