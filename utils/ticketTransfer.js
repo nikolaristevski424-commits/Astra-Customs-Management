@@ -10,14 +10,14 @@ const SUPPORT_ROLE='1497415634915561603';
 const TYPES={support:'General Support',management:'Management',marketplace:'Marketplace',report:'Report a User'};
 const transferring=new Set();
 function route(guild,cfg,type){
- if(type==='support')return {parent:cfg.ticketCategoryId,prefix:'ticket',roles:[SUPPORT_ROLE].filter(id=>guild.roles.cache.has(id)),transcriptChannelId:cfg.transcriptChannelId||null};
+ if(type==='support')return {parent:cfg.ticketCategoryId,prefix:'ticket',roles:special.supportRoles(guild),transcriptChannelId:cfg.transcriptChannelId||null};
  const definition=special.routing(type);
  if(!definition)return null;
  return {parent:special.CATEGORY_ID,prefix:definition.prefix,roles:special.authorizedRoles(guild,cfg,type),transcriptChannelId:definition.transcriptChannelId};
 }
 function authorized(i,cfg,ticket){
  if(isOwner(i)||perms.isManager(i.member,cfg))return true;
- if(ticket.type==='support')return perms.isTicketStaff(i.member,cfg)||(ticket.staffRoleIds||[]).some(id=>i.member.roles.cache.has(id));
+ if(ticket.type==='support')return special.isSupportReviewer(i.member)||perms.isTicketStaff(i.member,cfg)||(ticket.staffRoleIds||[]).some(id=>i.member.roles.cache.has(id));
  return (ticket.staffRoleIds||[]).some(id=>i.member.roles.cache.has(id));
 }
 function validate(ticket,target,bookings=[]){
@@ -105,4 +105,38 @@ async function transfer(i,cfg,target,reason){
   return {updated,notified,cardUpdated,source,target};
  }finally{transferring.delete(key);}
 }
-module.exports={TYPES,route,authorized,validate,overwrites,transfer,findCard,refreshCard};
+// Existing general channels only; share transfer lock to prevent exposing a
+// channel that is concurrently being moved into a confidential department.
+async function syncSupport(client,guild,cfg){
+ const result={updated:0,unchanged:0,skipped:0,failed:0};
+ for(const record of tickets.list(guild.id)){
+  if(record.type!=='support'||record.closedAt||record.closingAt||record.orderId)continue;
+  const key=guild.id+':'+record.channelId;
+  if(transferring.has(key)){result.skipped++;continue;}
+  transferring.add(key);
+  try{
+   const channel=await client.channels.fetch(record.channelId,{force:true});
+   const latest=tickets.get(guild.id,record.channelId);
+   const meta=recovery.parseTopic(channel?.topic);
+   if(!latest||latest.type!=='support'||latest.closedAt||latest.closingAt||latest.orderId||channel?.guildId!==guild.id||channel.type!==ChannelType.GuildText||!cfg.ticketCategoryId||channel.parentId!==cfg.ticketCategoryId||(meta&&(meta.type!=='support'||meta.userId!==latest.userId))){result.skipped++;continue;}
+   if(!meta){
+    const card=await findCard(channel,latest,client.user.id);
+    if(!card||recovery.botCard([card],channel.id,client.user.id)?.type!=='support'){result.skipped++;continue;}
+   }
+   const roles=special.supportRoles(guild),F=PermissionsBitField.Flags;
+   let changed=false;
+   for(const id of roles){
+    const existing=channel.permissionOverwrites.cache.get(id);
+    if(existing?.allow.has([F.ViewChannel,F.SendMessages,F.ReadMessageHistory])&&!existing.deny.any([F.ViewChannel,F.SendMessages,F.ReadMessageHistory]))continue;
+    await channel.permissionOverwrites.edit(id,{ViewChannel:true,SendMessages:true,ReadMessageHistory:true},{reason:'Astra general ticket reviewer access'});
+    changed=true;
+   }
+   const merged=[...new Set([...(latest.staffRoleIds||[]),...roles])];
+   if(merged.length!==(latest.staffRoleIds||[]).length){tickets.update(guild.id,latest.channelId,{staffRoleIds:merged});changed=true;}
+   result[changed?'updated':'unchanged']++;
+  }catch(e){result.failed++;console.warn('[ticketAccess] Support sync failed for '+record.channelId+': '+e.message);}
+  finally{transferring.delete(key);}
+ }
+ return result;
+}
+module.exports={syncSupport,TYPES,route,authorized,validate,overwrites,transfer,findCard,refreshCard};
