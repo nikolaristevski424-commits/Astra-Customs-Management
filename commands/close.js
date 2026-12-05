@@ -3,8 +3,8 @@ const config=require('../utils/config');
 const tickets=require('../utils/tickets');
 const perms=require('../utils/permissions');
 const {closeTicket}=require('../utils/ticketClosing');
-function canClose(member,cfg){
- return Boolean(member) && (perms.isTicketStaff(member,cfg)||perms.isManager(member,cfg));
+function canClose(member,cfg,ticket){
+ return Boolean(member) && (perms.isTicketStaff(member,cfg)||perms.isManager(member,cfg)||(ticket?.type==='support'&&require('../utils/specialTickets').isSupportReviewer(member)));
 }
 module.exports={
   canClose,
@@ -14,7 +14,7 @@ module.exports={
     const cfg=config.getConfig(interaction.guildId);
     const ticket=await tickets.getOrRecover(interaction.guildId,interaction.channelId,interaction.client,cfg,interaction.channel);
     if(!ticket||ticket.closedAt) return interaction.reply({content:'This is not an open, tracked ticket.',flags:MessageFlags.Ephemeral});
-    if(!canClose(interaction.member,cfg))
+    if(!canClose(interaction.member,cfg,ticket))
       return interaction.reply({content:'Only ticket staff or managers can instantly close tickets. Customers may use /close-request.',flags:MessageFlags.Ephemeral});
     if(ticket.closingAt)return interaction.reply({content:'This ticket is already closing.',flags:MessageFlags.Ephemeral});
     await interaction.deferReply({flags:MessageFlags.Ephemeral});
