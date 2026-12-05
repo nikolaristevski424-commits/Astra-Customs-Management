@@ -21,7 +21,7 @@ function env(type){
       cache:new Map([...new Set([...roleIds,...managementRoleIds])].map(r=>[r,{id:r}]))
     },
     channels:{
-      fetch:async target=>target===special.CATEGORY_ID?{id:target,type:ChannelType.GuildCategory,guildId:GUILD_ID}:null,
+      fetch:async target=>target===undefined?new Map([[special.CATEGORY_ID,{id:special.CATEGORY_ID,type:ChannelType.GuildCategory,guildId:GUILD_ID,name:'Private Tickets'}]]):target===special.CATEGORY_ID?{id:target,type:ChannelType.GuildCategory,guildId:GUILD_ID}:null,
       create:async options=>{
         guild.lastCreated=options;
         return{id,send:async message=>{posts.push(message);return{id:'message-'+posts.length}},name:options.name};
