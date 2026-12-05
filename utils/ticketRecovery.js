@@ -74,7 +74,7 @@ async function recoverTicket(guildId,channelId,client,cfg={},channelHint=null){
     if(!meta || !allowedParent(channel,cfg,meta.type))return null;
     const roles=special.TYPES[meta.type]
         ?special.TYPES[meta.type].roleIds
-        :meta.type==='support'?['1497415634915561603']
+        :meta.type==='support'?special.supportRoles(channel.guild||client.guilds?.cache?.get(guildId)||{roles:{cache:new Map()}})
         :[...new Set([...(cfg.ticketStaffRoleIds||[]),...(cfg.staffRoleIds||[])])];
     const restored=tickets.create(guildId,channelId,{
         type:meta.type,userId:meta.userId,orderId:meta.orderId||undefined,
