@@ -30,6 +30,7 @@ const {isTicketPanel}=require('../utils/ticketEntryGuard');
 const ticketCards = require('../utils/ticketCards');
 const ticketTransfer = require('../utils/ticketTransfer');
 const orderClosure=require('../utils/orderClosure');
+const ticketCapacity=require('../utils/ticketCapacity');
 const {isOwner}=require('../utils/ownership');
 const orderCategories = require('../utils/orderCategories');
 const SUPPORT_REVIEW_ROLE_ID='1497415634915561603';
@@ -772,13 +773,16 @@ async function handleModal(interaction) {
             { id: interaction.user.id, type: OverwriteType.Member, allow: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.SendMessages, PermissionsBitField.Flags.ReadMessageHistory] },
             ...ticketStaffRoleIds.map((roleId) => ({ id: roleId, type: OverwriteType.Role, allow: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.SendMessages, PermissionsBitField.Flags.ReadMessageHistory] })),
         ];
-        const channel = await interaction.guild.channels.create({
+        let channel;
+        try{
+            channel=await ticketCapacity.create(interaction.guild,parent.id,{
             name: `order-${interaction.user.username}`.slice(0, 90),
             type: ChannelType.GuildText,
             parent: parent.id,
             topic:require('../utils/ticketRecovery').topicFor({type:'order',userId:interaction.user.id}),
             permissionOverwrites: overwrites,
-        });
+            });
+        }catch(error){console.warn('[ticketCapacity] Channel creation failed:',error.message);return interaction.editReply(ticketCapacity.friendly(error));}
 
         // Legacy order form receives a real sales/order ID too, so it can
         // be linked by /payment create order_id just like the new shop flow.
@@ -836,13 +840,16 @@ async function handleModal(interaction) {
             overwrites.push({ id: roleId, type: OverwriteType.Role, allow: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.SendMessages, PermissionsBitField.Flags.ReadMessageHistory] });
         }
 
-        const channel = await interaction.guild.channels.create({
+        let channel;
+        try{
+            channel=await ticketCapacity.create(interaction.guild,cfg.ticketCategoryId,{
             name: `ticket-${interaction.user.username}`.slice(0, 90),
             type: ChannelType.GuildText,
             parent: cfg.ticketCategoryId,
             topic:require('../utils/ticketRecovery').topicFor({type:'support',userId:interaction.user.id}),
             permissionOverwrites: overwrites,
-        });
+            });
+        }catch(error){console.warn('[ticketCapacity] Channel creation failed:',error.message);return interaction.editReply(ticketCapacity.friendly(error));}
 
         const supportRecord = tickets.createLimited(guildId, channel.id, { userId: interaction.user.id, reason, type: 'support', staffRoleIds: ticketStaffRoleIds });
         if(!supportRecord){
