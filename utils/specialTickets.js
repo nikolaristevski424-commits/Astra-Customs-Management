@@ -26,6 +26,10 @@ const TYPES=Object.freeze({
     })
 });
 
+const coc=require('./chainOfCommand');
+const SUPPORT_ROLE_IDS=Object.freeze([...new Set([...coc.SUPERVISORY,...TYPES.management.roleIds,...TYPES.report.roleIds,...coc.MANAGEMENT_PLUS])]);
+function supportRoles(guild){return SUPPORT_ROLE_IDS.filter(id=>guild.roles?.cache?.has(id));}
+function isSupportReviewer(member){return coc.has(member,SUPPORT_ROLE_IDS);}
 function routing(type){return TYPES[type]||null;}
 function authorizedRoles(guild,cfg,type){
     const data=routing(type);
@@ -132,4 +136,4 @@ async function open(interaction,type){
     return interaction.editReply('Your private '+definition.label.toLowerCase()+' is ready: <#'+channel.id+'>');
 }
 
-module.exports={CATEGORY_ID,FOUNDER_ID,TYPES,routing,authorizedRoles,form,open};
+module.exports={SUPPORT_ROLE_IDS,supportRoles,isSupportReviewer,CATEGORY_ID,FOUNDER_ID,TYPES,routing,authorizedRoles,form,open};

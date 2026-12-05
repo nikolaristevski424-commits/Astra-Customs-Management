@@ -7,7 +7,8 @@ const { CLOSE_REQUEST_DURATION_MS } = require('../services/ticketCloseRequests')
 
 function canManageTicket(member, ticket, cfg, userId) {
     return userId === ticket.userId
-        || perms.isTicketStaff(member, cfg);
+        || perms.isTicketStaff(member, cfg)
+        || (ticket.type==='support'&&require('../utils/specialTickets').isSupportReviewer(member));
 }
 
 module.exports = {
