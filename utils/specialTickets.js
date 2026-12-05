@@ -4,6 +4,7 @@ const {
 } = require('discord.js');
 const cards=require('./ticketCards');
 const tickets=require('./tickets');
+const capacity=require('./ticketCapacity');
 
 
 const CATEGORY_ID='1565467577415639182';
@@ -89,7 +90,7 @@ async function open(interaction,type){
     ];
     let channel;
     try{
-        channel=await guild.channels.create({
+        channel=await capacity.create(guild,CATEGORY_ID,{
             name:(definition.prefix+'-'+interaction.user.username).toLowerCase()
                 .replace(/[^a-z0-9-]/g,'-').slice(0,90),
             type:ChannelType.GuildText,parent:CATEGORY_ID,permissionOverwrites:overrides,
@@ -98,7 +99,7 @@ async function open(interaction,type){
         });
     }catch(error){
         console.error('[specialTickets] Could not create private '+type+' ticket:',error);
-        return interaction.editReply('Could not create the private ticket. Check the bot’s Manage Channels and category permissions.');
+        return interaction.editReply(capacity.friendly(error));
     }
     const saved=tickets.createLimited(guildId,channel.id,{
         type,userId:interaction.user.id,reason,reportedUser,evidence,
