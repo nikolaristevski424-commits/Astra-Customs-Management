@@ -10,9 +10,9 @@ function buttons(channelId,{order=false,claimedBy=null}={}){
   new ButtonBuilder().setCustomId('ticket_force_unclaim_'+channelId)
    .setLabel('Force Unclaim').setStyle(ButtonStyle.Secondary),
   new ButtonBuilder().setCustomId('ticket_close_'+channelId)
-   .setLabel('Request Close').setEmoji('🔒').setStyle(ButtonStyle.Secondary),
+   .setLabel(order?'Executive: Confirm Close':'Request Close').setEmoji('🔒').setStyle(ButtonStyle.Secondary),
   new ButtonBuilder().setCustomId('ticket_close_instant_'+channelId)
-   .setLabel('Staff: Close').setEmoji('🛡️').setStyle(ButtonStyle.Danger)
+   .setLabel(order?'Executive: Close Now':'Staff: Close').setEmoji('🛡️').setStyle(ButtonStyle.Danger)
  );
 }
 function ticket(cfg,{type,channelId,userId,reason,reportedUser,evidence,claimedBy=null}){
@@ -51,7 +51,7 @@ function legacyOrder(cfg,{channelId,orderId,userId,product,style,deadline,budget
    intro:'**Customer**  <@'+userId+'>   •   **Order ID**  `#'+orderId+'`',
    details:sections,
    note:'**PAYMENT LINKING**  Use `/payment create order_id:'+orderId+'` for this order.\n'+
-        '**Terms**  '+TERMS+'\n**Roblox shop**  '+SHOP,
+        '**Terms**  '+TERMS+'\n**Roblox shop**  '+SHOP+'\nOnly Executive Team or Ownership can close this order.',
    rows:[buttons(channelId,{order:true})],accentColor:COLORS.primary
  });
 }
