@@ -3,6 +3,7 @@ const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = re
 const config = require('../utils/config');
 const perms = require('../utils/permissions');
 const tickets = require('../utils/tickets');
+const orderClosure=require('../utils/orderClosure');
 const { CLOSE_REQUEST_DURATION_MS } = require('../services/ticketCloseRequests');
 
 function canManageTicket(member, ticket, cfg, userId) {
@@ -22,6 +23,7 @@ module.exports = {
             return interaction.reply({ content: 'This command can only be used in an open ticket channel.', ephemeral: true });
         }
 
+        if(orderClosure.isOrder(ticket))return interaction.reply({content:orderClosure.NO_AUTO,flags:64});
         const cfg = config.getConfig(interaction.guildId);
         if (!canManageTicket(interaction.member, ticket, cfg, interaction.user.id)) {
             return interaction.reply({ content: 'Only the ticket opener or ticket staff can request closure.', ephemeral: true });
