@@ -26,6 +26,27 @@ function publish(g,role,defaults,name,pass,actor,hours=null){return update(g,s=>
  const w={id:s.nextWave++,name:name.trim(),questions:t.draft.map(validate),pass,open:true,createdAt:Date.now(),createdBy:actor,closesAt:hours?Date.now()+hours*3600000:null,attempts:{},active:{}};
  t.waves.push(w);t.current=w.id;return w;
 });}
+// Publish all existing Academy tracks in a single store transaction. Keep
+// current open waves and their attempts intact; never reset a quiz mid-wave.
+function publishAll(g,defaultsFor,name,pass,actor,hours=null,now=Date.now()){
+ if(!Number.isInteger(pass)||pass<1||pass>100)throw Error('Invalid pass mark.');
+ if(typeof name!=='string'||!name.trim()||name.length>80)throw Error('Invalid wave name.');
+ if(hours!==null&&(!Number.isInteger(hours)||hours<1||hours>8760))throw Error('Invalid wave duration.');
+ return update(g,s=>{
+  const published=[],skipped=[];
+  for(const role of ROLES){
+   const t=team(s,role,defaultsFor(role)),prev=current(t);
+   if(isOpen(prev,now)){skipped.push({role,id:prev.id});continue;}
+   if(!t.draft.length){skipped.push({role,reason:'Empty question bank'});continue;}
+   const questions=t.draft.map(validate);
+   if(prev)prev.open=false;
+   const w={id:s.nextWave++,name:name.trim(),questions,pass,open:true,createdAt:now,createdBy:actor,closesAt:hours===null?null:now+hours*3600000,attempts:{},active:{}};
+   t.waves.push(w);t.current=w.id;
+   published.push({role,id:w.id,count:w.questions.length,closesAt:w.closesAt});
+  }
+  return {published,skipped};
+ });
+}
 function isOpen(w,now=Date.now()){return Boolean(w?.open&&(!w.closesAt||w.closesAt>now));}
 function setOpen(g,role,open,actor){return update(g,s=>{const w=current(team(s,role));if(!w)throw Error('No published quiz wave.');
  w.open=open;w.changedBy=actor;w.changedAt=Date.now();if(open&&w.closesAt&&w.closesAt<=Date.now())w.closesAt=null;return w;});}
@@ -44,4 +65,4 @@ function answer(g,role,id,token,index,choice){return update(g,s=>{const w=curren
 function select(g,role,id){const t=view(g,role);return id?t.waves.find(w=>w.id===id):current(t);}
 function results(g,role,id){const w=select(g,role,id);if(!w)throw Error('No published quiz wave.');const rows=Object.entries(w.attempts).map(([userId,a])=>({userId,...a,percent:a.score/a.count*100}));return{wave:w,rows,average:rows.length?rows.reduce((sum,a)=>sum+a.percent,0)/rows.length:null,passed:rows.filter(a=>a.passed).length,active:Object.keys(w.active).length};}
 function person(g,role,id){const t=view(g,role),rows=t.waves.flatMap(w=>w.attempts[id]?[{name:w.name,...w.attempts[id]}]:[]);return{rows,average:rows.length?rows.reduce((sum,a)=>sum+a.score/a.count*100,0)/rows.length:null};}
-module.exports={view,current,edit,publish,isOpen,setOpen,start,answer,select,results,person};
+module.exports={view,current,edit,publish,publishAll,isOpen,setOpen,start,answer,select,results,person};
