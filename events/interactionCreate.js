@@ -115,6 +115,7 @@ function supportTicketModal(){
 }
 
 async function handleSelect(interaction) {
+    if(interaction.customId.startsWith('academy_admin:'))return require('../utils/academyDashboard').handle(interaction);
     if(interaction.customId.startsWith('astra_format_'))return require('../commands/formats').handleSelect(interaction);
     if(interaction.customId==='sponsor_calculator_ping'){
         const ping=interaction.values?.[0];
@@ -146,6 +147,7 @@ async function handleSelect(interaction) {
 async function handleButton(interaction) {
     const { customId } = interaction;
     if(customId==='sponsor_calculator')return interaction.reply({...require('../utils/sponsoredQueue').calculatorPayload(interaction.guildId),flags:MessageFlags.IsComponentsV2|MessageFlags.Ephemeral});
+    if(customId.startsWith('academy_admin:'))return require('../utils/academyDashboard').handle(interaction);
     if(customId.startsWith('academy:')) return require('../commands/training').handleAnswer(interaction);
     if(customId.startsWith('deadchat_vote_')||customId.startsWith('community_vote_')) return deadchatCmd.handleVote(interaction);
 
@@ -742,6 +744,7 @@ function ticketStaffRoles(guild, cfg) {
 }
 
 async function handleModal(interaction) {
+    if(interaction.customId.startsWith('academy_admin:'))return require('../utils/academyDashboard').handle(interaction);
     if(interaction.customId.startsWith('astra_order_form_')) return orderFlow.modal(interaction);
     const { customId } = interaction;
     const guildId = interaction.guildId;
@@ -1033,7 +1036,7 @@ async function handleModal(interaction) {
                 embeds: [new EmbedBuilder()
                     .setColor(color)
                     .setTitle(`${appName} Application — ${status}`)
-                    .setDescription(`Your **${appName}** application to **${cfg.brandName || 'Astra Customs'}** was **${status.toLowerCase()}**.`+(academyTeam?'\n\nWelcome to Astra Academy! In the server, run `/training start team:'+academyTeam+'` to begin your private onboarding.':''))
+                    .setDescription(`Your **${appName}** application to **${cfg.brandName || 'Astra Customs'}** was **${status.toLowerCase()}**.`+(academyTeam?'\n\nWelcome to Astra Academy! In the server, run `/training quiz team:'+academyTeam+'` to begin your private onboarding.':''))
                     .addFields(
                         { name: 'Decision reason', value: reason },
                         { name: 'Reviewed by', value: reviewerMention, inline: true },
