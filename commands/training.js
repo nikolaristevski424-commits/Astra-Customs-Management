@@ -38,6 +38,7 @@ function questions(role){return [...common,...(roleQuestions[role]||[])];}
 const waves=require('../utils/academyWaves');
 const store=require('../utils/store');
 const coc=require('../utils/chainOfCommand');
+const access=require('../utils/academyAccess');
 const executivePlus=[...coc.ids('executive'),...coc.ids('ownership')];
 function canMassPublish(i){
  return !!i.member&&!!i.user?.id&&(i.guild?.ownerId===i.user.id||coc.has(i.member,executivePlus));
@@ -89,39 +90,25 @@ function status(w){return !w?'Not published':waves.isOpen(w)?'Open':'Closed';}
 module.exports={
  questions,quizCard,canMassPublish,massPublish,
  data:new SlashCommandBuilder().setName('training').setDescription('Independent Astra Academy assessments, quiz waves and results.')
- .addSubcommand(s=>s.setName('start').setDescription('View Academy availability for your team').addStringOption(team))
+ .addSubcommand(s=>s.setName('manage').setDescription('Open the executive Academy management dashboard'))
  .addSubcommand(s=>s.setName('quiz').setDescription('Start or resume the current quiz wave').addStringOption(team))
- .addSubcommand(s=>s.setName('progress').setDescription('View your assessment history or authorized staff results').addStringOption(team).addUserOption(o=>o.setName('member').setDescription('HR/management: another member')).addIntegerOption(pageOption))
- .addSubcommand(s=>s.setName('results').setDescription('HR/management: individual scores and team average for a wave').addStringOption(team).addIntegerOption(o=>waveOption(o).setMinValue(1)).addIntegerOption(pageOption))
- .addSubcommand(s=>s.setName('averages').setDescription('HR/management: per-person averages across published waves').addStringOption(team).addIntegerOption(pageOption))
- .addSubcommandGroup(g=>g.setName('bank').setDescription('Executive-only question bank controls')
-   .addSubcommand(s=>s.setName('list').setDescription('Inspect draft questions and answer key').addStringOption(team).addIntegerOption(pageOption))
-   .addSubcommand(s=>questionOptions(s.setName('add').setDescription('Add a draft question').addStringOption(team)))
-   .addSubcommand(s=>questionOptions(s.setName('edit').setDescription('Replace a draft question').addStringOption(team).addIntegerOption(indexOption)))
-   .addSubcommand(s=>s.setName('remove').setDescription('Remove a draft question').addStringOption(team).addIntegerOption(indexOption))
-   .addSubcommand(s=>s.setName('reset').setDescription('Restore the built-in question bank').addStringOption(team).addBooleanOption(o=>o.setName('confirm').setDescription('Confirm reset').setRequired(true))))
- .addSubcommandGroup(g=>g.setName('wave').setDescription('Executive-only quiz scheduling and availability')
-   .addSubcommand(s=>s.setName('publish').setDescription('Publish a new wave using the current draft questions').addStringOption(team)
-      .addStringOption(o=>o.setName('name').setDescription('Wave title').setRequired(true).setMaxLength(80))
-      .addIntegerOption(o=>o.setName('pass').setDescription('Passing percentage (default 80)').setMinValue(1).setMaxValue(100))
-      .addIntegerOption(o=>o.setName('hours').setDescription('Optional duration before automatic closure').setMinValue(1).setMaxValue(8760)))
-   .addSubcommand(s=>s.setName('publish-all').setDescription('Publish quizzes for every Academy team; skip open waves')
-      .addStringOption(o=>o.setName('name').setDescription('Shared wave title').setRequired(true).setMaxLength(80))
-      .addIntegerOption(o=>o.setName('pass').setDescription('Passing percentage (default 80)').setMinValue(1).setMaxValue(100))
-      .addIntegerOption(o=>o.setName('hours').setDescription('Optional duration before automatic closure').setMinValue(1).setMaxValue(8760)))
-   .addSubcommand(s=>s.setName('open').setDescription('Reopen the current wave').addStringOption(team))
-   .addSubcommand(s=>s.setName('close').setDescription('Close the current wave, retaining all progress').addStringOption(team))
-   .addSubcommand(s=>s.setName('list').setDescription('View published wave history').addStringOption(team).addIntegerOption(pageOption))),
+ .addSubcommand(s=>s.setName('progress').setDescription('View your assessment history or authorized staff results').addStringOption(team).addUserOption(o=>o.setName('member').setDescription('Management Team+: another member')).addIntegerOption(pageOption))
+ .addSubcommand(s=>s.setName('results').setDescription('Management Team+: individual scores and team average for a wave').addStringOption(team).addIntegerOption(o=>waveOption(o).setMinValue(1)).addIntegerOption(pageOption))
+ .addSubcommand(s=>s.setName('publish-all').setDescription('Publish all Academy quiz waves; skip already open waves')
+   .addStringOption(o=>o.setName('name').setDescription('Shared wave title').setRequired(true).setMaxLength(80))
+   .addIntegerOption(o=>o.setName('pass').setDescription('Passing percentage (default 80)').setMinValue(1).setMaxValue(100))
+   .addIntegerOption(o=>o.setName('hours').setDescription('Optional duration before automatic closure').setMinValue(1).setMaxValue(8760))),
  async execute(i){
   const {cfg,roles}=ui.context(i),g=i.guildId,uid=i.user.id;
   const sub=i.options.getSubcommand(),group=i.options.getSubcommandGroup(false);
-  if(group==='wave'&&sub==='publish-all')return massPublish(i,cfg);
+  if(sub==='manage')return require('../utils/academyDashboard').start(i,cfg);
+  if(sub==='publish-all')return massPublish(i,cfg);
   const role=i.options.getString('team',true);
   const defaults=questions(role),page=i.options.getInteger('page')||1;
-  if(group&&!ui.canEditDocs(i))return ui.deny(i,'Only configured executives and ownership can change Academy settings.');
+  if(group&&!access.canManage(i))return ui.deny(i,'Only configured executives and ownership can change Academy settings.');
   const inspecting=['results','averages'].includes(sub)&&!group;
-  if(inspecting&&!ui.canInspect(roles))return ui.deny(i,'Only HR and management can view team results.');
-  if(!group&&!inspecting&&!ui.teamAccess(roles,role)&&!(sub==='progress'&&ui.canInspect(roles)))return ui.deny(i);
+  if(inspecting&&!access.canInspect(i))return ui.deny(i,'Only HR and management can view team results.');
+  if(!group&&!inspecting&&!access.teamAccess(i,role,cfg)&&!(sub==='progress'&&access.canInspect(i)))return ui.deny(i);
   try{
    if(group==='bank'){
     if(sub==='list'){
@@ -169,7 +156,7 @@ module.exports={
    }
    if(sub==='quiz')return i.reply(quizCard(cfg,role,waves.start(g,role,uid)));
    const target=i.options.getUser('member')||i.user;
-   if(target.id!==uid&&!ui.canInspect(roles))return ui.deny(i,'Only HR and management can view another member’s scores.');
+   if(target.id!==uid&&!access.canInspect(i))return ui.deny(i,'Only HR and management can view another member’s scores.');
    const p=waves.person(g,role,target.id),legacy=ops.read(g).members[target.id]?.training?.[role]?.attempts||[];
    return i.reply(ui.card(cfg,'Assessment History','<@'+target.id+'> · '+role,
     ['**Wave average:** '+pct(p.average)+' · **Completed waves:** '+p.rows.length,
@@ -180,7 +167,7 @@ module.exports={
  },
  async handleAnswer(i){
   const [,role,token,index,choice]=i.customId.split(':'),{cfg,roles}=ui.context(i);
-  if(!ui.teamAccess(roles,role))return ui.deny(i);
+  if(!access.teamAccess(i,role,cfg))return ui.deny(i);
   try{
    const a=waves.answer(i.guildId,role,i.user.id,token,Number(index),Number(choice));
    const payload=a.done?ui.card(cfg,'Assessment Complete',a.passed?'Passed':'Not passed',
