@@ -32,7 +32,7 @@ test('official executive and ownership roles can mass publish; management and ad
  for(const role of [...coc.ids('executive'),...coc.ids('ownership')])assert.equal(training.canMassPublish(i(role)),true);
  for(const role of coc.ids('management'))assert.equal(training.canMassPublish(i(role)),false);
  assert.equal(training.canMassPublish(i()),false);assert.equal(training.canMassPublish(i(null,owner)),true);
- const cmd=training.data.toJSON().options.find(x=>x.name==='wave').options.find(x=>x.name==='publish-all');
+ const cmd=training.data.toJSON().options.find(x=>x.name==='publish-all');
  assert.deepEqual(cmd.options.map(x=>x.name),['name','pass','hours']);
  const replies=[];
  await training.massPublish({...i(coc.ids('management')[0]),reply:async p=>replies.push(p)},{});
