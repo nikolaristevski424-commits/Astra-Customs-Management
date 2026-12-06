@@ -36,6 +36,35 @@ const roleQuestions={
 };
 function questions(role){return [...common,...(roleQuestions[role]||[])];}
 const waves=require('../utils/academyWaves');
+const store=require('../utils/store');
+const coc=require('../utils/chainOfCommand');
+const executivePlus=[...coc.ids('executive'),...coc.ids('ownership')];
+function canMassPublish(i){
+ return !!i.member&&!!i.user?.id&&(i.guild?.ownerId===i.user.id||coc.has(i.member,executivePlus));
+}
+async function massPublish(i,cfg){
+ if(!canMassPublish(i))return ui.deny(i,'Only Executive Team and Ownership can mass publish quizzes.');
+ let result;
+ try{
+  result=waves.publishAll(i.guildId,questions,i.options.getString('name',true),i.options.getInteger('pass')??80,i.user.id,i.options.getInteger('hours')??null);
+ }catch(e){
+  if(/^Invalid /.test(e.message))return ui.deny(i,e.message);
+  throw e;
+ }
+ await i.deferReply({flags:MessageFlags.Ephemeral});
+ let note='No public announcement or role change was made.';
+ try{await store.flushStore('academyWaves');}catch(e){note+=' Database synchronization pending; retain local data.';}
+ const lines=result.published.map(w=>'**'+w.role+'** · Wave #'+w.id+' · '+w.count+' questions');
+ const skipped=result.skipped.map(w=>'**'+w.role+'** · '+(w.reason||'Wave #'+w.id+' already open; unchanged'));
+ const deadline=result.published[0]?.closesAt;
+ const payload=ui.card(cfg,'Mass Quiz Publication',result.published.length+' of '+ops.ROLES.length+' Academy tracks published',
+  ['**New waves**\n'+(lines.join('\n')||'None'),'**Skipped**\n'+(skipped.join('\n')||'None'), '**Pass mark:** '+(i.options.getInteger('pass')??80)+'% · **Deadline:** '+(deadline?ui.timestamp(deadline):'Until manually closed')],note+' Staff use /training quiz with their team.');
+ // The original deferred response is already private.
+ delete payload.flags;
+ payload.flags=MessageFlags.IsComponentsV2;
+ return i.editReply(payload);
+}
+
 const pct=n=>n===null?'No completed attempts':n.toFixed(1)+'%';
 function quizCard(cfg,role,active){
  const q=active.questions[active.index];
@@ -58,7 +87,7 @@ function questionOptions(s){return s
  .addIntegerOption(o=>o.setName('correct').setDescription('Correct answer').setRequired(true).addChoices({name:'A',value:0},{name:'B',value:1},{name:'C',value:2}));}
 function status(w){return !w?'Not published':waves.isOpen(w)?'Open':'Closed';}
 module.exports={
- questions,quizCard,
+ questions,quizCard,canMassPublish,massPublish,
  data:new SlashCommandBuilder().setName('training').setDescription('Independent Astra Academy assessments, quiz waves and results.')
  .addSubcommand(s=>s.setName('start').setDescription('View Academy availability for your team').addStringOption(team))
  .addSubcommand(s=>s.setName('quiz').setDescription('Start or resume the current quiz wave').addStringOption(team))
@@ -76,12 +105,18 @@ module.exports={
       .addStringOption(o=>o.setName('name').setDescription('Wave title').setRequired(true).setMaxLength(80))
       .addIntegerOption(o=>o.setName('pass').setDescription('Passing percentage (default 80)').setMinValue(1).setMaxValue(100))
       .addIntegerOption(o=>o.setName('hours').setDescription('Optional duration before automatic closure').setMinValue(1).setMaxValue(8760)))
+   .addSubcommand(s=>s.setName('publish-all').setDescription('Publish quizzes for every Academy team; skip open waves')
+      .addStringOption(o=>o.setName('name').setDescription('Shared wave title').setRequired(true).setMaxLength(80))
+      .addIntegerOption(o=>o.setName('pass').setDescription('Passing percentage (default 80)').setMinValue(1).setMaxValue(100))
+      .addIntegerOption(o=>o.setName('hours').setDescription('Optional duration before automatic closure').setMinValue(1).setMaxValue(8760)))
    .addSubcommand(s=>s.setName('open').setDescription('Reopen the current wave').addStringOption(team))
    .addSubcommand(s=>s.setName('close').setDescription('Close the current wave, retaining all progress').addStringOption(team))
    .addSubcommand(s=>s.setName('list').setDescription('View published wave history').addStringOption(team).addIntegerOption(pageOption))),
  async execute(i){
   const {cfg,roles}=ui.context(i),g=i.guildId,uid=i.user.id;
-  const role=i.options.getString('team',true),sub=i.options.getSubcommand(),group=i.options.getSubcommandGroup(false);
+  const sub=i.options.getSubcommand(),group=i.options.getSubcommandGroup(false);
+  if(group==='wave'&&sub==='publish-all')return massPublish(i,cfg);
+  const role=i.options.getString('team',true);
   const defaults=questions(role),page=i.options.getInteger('page')||1;
   if(group&&!ui.canEditDocs(i))return ui.deny(i,'Only configured executives and ownership can change Academy settings.');
   const inspecting=['results','averages'].includes(sub)&&!group;
