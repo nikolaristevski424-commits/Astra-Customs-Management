@@ -25,7 +25,7 @@ function render(i,cfg,role,view='home',arg='1',notice=''){
  const info=notice?[notice]:[];
  if(view==='home'){
   const select=new StringSelectMenuBuilder().setCustomId(cid(i,role,'team')).setPlaceholder('Choose an Academy department').addOptions(ROLES.map(r=>({label:labels[r],value:r,default:r===role})));
-  return card(i,cfg,role,'Astra Academy','Executive management panel',[...info,'**Current wave:** '+(w?'#'+w.id+' '+w.name+' · '+status(w):'Not published'),'**Draft questions:** '+bank.length+' · **Completed submissions:** '+Object.keys(w?.attempts||{}).length,'Choose a section below.'],[row(select),row(btn(i,role,'wave','Waves'),btn(i,role,'bank','Question Bank'),btn(i,role,'results','Performance'),btn(i,role,'publishall','Publish All','0',ButtonStyle.Success))]);
+  return card(i,cfg,role,'Astra Academy','Executive management panel',[...info,'**Current wave:** '+(w?'#'+w.id+' '+w.name+' · '+status(w):'Not published'),'**Draft questions:** '+bank.length+' · **Completed submissions:** '+Object.keys(w?.attempts||{}).length,'Choose a section below.'],[row(select),row(btn(i,role,'wave','Waves'),btn(i,role,'bank','Question Bank'),btn(i,role,'results','Performance','0-1'),btn(i,role,'publishall','Publish All','0',ButtonStyle.Success))]);
  }
  if(view==='wave')return card(i,cfg,role,'Quiz Wave Management',status(w),[...info,w?'**#'+w.id+' '+w.name+'**\n'+w.questions.length+' questions · '+w.pass+'% pass\nDeadline: '+(w.closesAt?ui.timestamp(w.closesAt):'Manual closure'):'No wave published.','Publish creates a new wave. Closing preserves results and unfinished attempts.'],[row(btn(i,role,'publish','Publish Wave',currentId,ButtonStyle.Success,!!waves.isOpen(w)||!bank.length),btn(i,role,'reopen','Reopen',currentId,ButtonStyle.Secondary,!w||waves.isOpen(w)),btn(i,role,'close','Close Wave',currentId,ButtonStyle.Danger,!waves.isOpen(w)),btn(i,role,'history','History','1')),row(back)]);
  if(view==='bank'){
@@ -46,7 +46,7 @@ function render(i,cfg,role,view='home',arg='1',notice=''){
  }
  if(view==='averages'){
   const ids=[...new Set(t.waves.flatMap(x=>Object.keys(x.attempts)))],n=page(arg,Math.ceil(ids.length/10));
-  return card(i,cfg,role,'Staff Averages',ids.length+' participants',[...info,ids.slice((n-1)*10,n*10).map(id=>{const p=waves.person(i.guildId,role,id);return '<@'+id+'> · '+pct(p.average)+' · '+p.rows.length+' completed waves';}).join('\n')||'No completed waves.'],[row(back,btn(i,role,'averages','Previous',String(n-1),ButtonStyle.Secondary,n===1),btn(i,role,'averages','Next',String(n+1),ButtonStyle.Secondary,n*10>=ids.length),btn(i,role,'results','Current Results'))],'Page '+n+' of '+Math.max(1,Math.ceil(ids.length/10))+' · Each completed wave has equal weight.');
+  return card(i,cfg,role,'Staff Averages',ids.length+' participants',[...info,ids.slice((n-1)*10,n*10).map(id=>{const p=waves.person(i.guildId,role,id);return '<@'+id+'> · '+pct(p.average)+' · '+p.rows.length+' completed waves';}).join('\n')||'No completed waves.'],[row(back,btn(i,role,'averages','Previous',String(n-1),ButtonStyle.Secondary,n===1),btn(i,role,'averages','Next',String(n+1),ButtonStyle.Secondary,n*10>=ids.length),btn(i,role,'results','Current Results','0-1'))],'Page '+n+' of '+Math.max(1,Math.ceil(ids.length/10))+' · Each completed wave has equal weight.');
  }
  throw Error('Unknown dashboard view.');
 }
