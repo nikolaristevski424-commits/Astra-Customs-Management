@@ -3,6 +3,7 @@ const config=require('../utils/config');
 const perms=require('../utils/permissions');
 const {isOwner}=require('../utils/ownership');
 const monitor=require('../services/purchaseMonitor');
+const {normalize}=require('../utils/robloxCookie');
 const receipts=require('../utils/purchaseReceipts');
 const {withFooter}=require('../utils/footerBranding');
 
@@ -37,7 +38,7 @@ async function execute(interaction){
    const result=monitor.retryNow(groupId);
    return interaction.reply({flags:flag,content:result.scheduled?
      'Retry scheduled. Requests still respect the 2-minute global spacing and Roblox backoff.':
-     'Roblox rate limiting is active. The retry window must finish first.'});
+     result.reason==='auth_cooldown'?'Authentication retry cooldown is active. Verify the credential and try again '+stamp(result.nextRequestAt)+'.':'Roblox rate limiting is active. The retry window must finish first.'});
  }
  if(sub==='test-log'){
    if(!manager)return interaction.reply({content:'Management only.',flags:flag});
@@ -63,16 +64,17 @@ async function execute(interaction){
  const records=receipts.list(interaction.guildId);
  const review=records.filter(x=>x.reviewRequired);
  const checked=await channelStatus(interaction.client,interaction.guildId,channelId);
- const monitoringReady=!!(groupId && process.env.ROBLOX_COOKIE?.trim());
+ const monitoringReady=!!(groupId && normalize(process.env.ROBLOX_COOKIE));
  if(sub==='diagnose'){
    return interaction.reply({flags:flag,content:[
      '**Astra Customs | Purchase Tracking Diagnostics**',
      'Roblox group: '+(groupId||'❌ ROBLOX_GROUP_ID missing'),
-     'Roblox credentials: '+(process.env.ROBLOX_COOKIE?.trim()?'✅ ROBLOX_COOKIE set (validity not verified)':'❌ ROBLOX_COOKIE missing'),
+     'Roblox credentials: '+(normalize(process.env.ROBLOX_COOKIE)?'✅ ROBLOX_COOKIE set (validity not verified)':'❌ ROBLOX_COOKIE missing'),
      'Discord destination: '+(checked.ok?'✅ ':'❌ ')+checked.message,
      cfg.purchaseLogChannelId && cfg.purchaseLogChannelId!==channelId?'⚠️ Env purchase channel differs from the Astra Customs channel. Using <#'+channelId+'>.':'',
      'Last successful Roblox fetch: '+stamp(st?.lastSuccessAt),
      'Last Roblox error: '+(st?.lastError||'None recorded'),
+     monitor.authCode(st||{})?'Authentication rejected or access denied. Use /health test_credentials:true, verify group finance access, then /purchases retry after correcting the configuration.':'',
      'Last Discord alert error: '+(st?.lastAlertError||'None recorded'),
      'Last actual alert: '+stamp(st?.lastAlertAt),
      'Recent transaction records read: '+(st?.lastTransactionCount??'Unknown'),
@@ -85,7 +87,7 @@ async function execute(interaction){
  const next=monitor.nextEligiblePollAt(st);
  return interaction.reply({flags:flag,content:[
    '**Astra Customs | Purchase Monitor**',
-   '**Monitoring:** '+(monitoringReady?'Credentials configured (API access not yet verified)':'⚠️ Missing group or cookie'),
+   '**Monitoring:** '+(monitor.authCode(st)?'⚠️ Paused: Roblox authentication/access rejected':monitoringReady?'Credentials configured (API access not yet verified)':'⚠️ Missing group or cookie'),
    '**Roblox group:** \`'+groupId+'\`',
    '**Discord notifications:** '+checked.message,
    '**Last successful API check:** '+stamp(st.lastSuccessAt),
