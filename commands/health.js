@@ -3,7 +3,7 @@ const config=require('../utils/config');
 const perms=require('../utils/permissions');
 const tickets=require('../utils/tickets');
 const monitor=require('../services/purchaseMonitor');
-const {normalize}=require('../utils/robloxCookie');
+const session=require('../utils/robloxSession');
 const {isOwner}=require('../utils/ownership');
 const credentials=require('../utils/credentialChecks');
 const store=require('../utils/store');
@@ -42,6 +42,7 @@ module.exports={
    const purchaseChannel=monitor.purchaseLogChannel(interaction.guildId,cfg);
    const status=st?.lastSuccessAt?'<t:'+Math.floor(st.lastSuccessAt/1000)+':R>':'Not yet';
    const next=st?monitor.nextEligiblePollAt(st):null;
+   const sessionInfo=session.status();
    const lines=[
      '**Astra Customs | Bot Health**',
      '🟢 Discord gateway connected',
@@ -55,7 +56,8 @@ module.exports={
      '**Open ticket/order limits:** Unlimited (subject to Discord channel limits)',
      '**Configuration:** '+(missing.length?'Review '+missing.join(', '):'Ticket, order and transcript channels configured'),
      '**Roblox group:** '+(cfg.robloxGroupId||'❌ Not configured'),
-     '**Roblox cookie:** '+(normalize(process.env.ROBLOX_COOKIE)?'Configured (not tested by default)':'❌ Missing'),
+     '**Roblox cookie:** '+(sessionInfo.available?'Configured (not tested by default)':'Unavailable — check private configuration'),
+     '**Session rotation:** '+sessionInfo.refreshState+' · '+sessionInfo.storage+(sessionInfo.rotatedAt?' · last update <t:'+Math.floor(sessionInfo.rotatedAt/1000)+':R>':''),
      '**Roblox Open Cloud key:** '+(process.env.ROBLOX_API_KEY?.trim()?'Configured (not tested here)':'Not set (optional)'),
      '**Bloxlink verification:** '+(process.env.BLOXLINK_API_KEY?.trim()?'API key configured (not tested by default)':'❌ No API key'),
      '**RoGoid verification:** '+(process.env.ROGOID_API_KEY?.trim()?

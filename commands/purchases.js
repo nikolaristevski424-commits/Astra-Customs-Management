@@ -3,7 +3,7 @@ const config=require('../utils/config');
 const perms=require('../utils/permissions');
 const {isOwner}=require('../utils/ownership');
 const monitor=require('../services/purchaseMonitor');
-const {normalize}=require('../utils/robloxCookie');
+const session=require('../utils/robloxSession');
 const receipts=require('../utils/purchaseReceipts');
 const {withFooter}=require('../utils/footerBranding');
 
@@ -64,12 +64,13 @@ async function execute(interaction){
  const records=receipts.list(interaction.guildId);
  const review=records.filter(x=>x.reviewRequired);
  const checked=await channelStatus(interaction.client,interaction.guildId,channelId);
- const monitoringReady=!!(groupId && normalize(process.env.ROBLOX_COOKIE));
+ const monitoringReady=!!(groupId && session.status().available);
  if(sub==='diagnose'){
    return interaction.reply({flags:flag,content:[
      '**Astra Customs | Purchase Tracking Diagnostics**',
      'Roblox group: '+(groupId||'❌ ROBLOX_GROUP_ID missing'),
-     'Roblox credentials: '+(normalize(process.env.ROBLOX_COOKIE)?'✅ ROBLOX_COOKIE set (validity not verified)':'❌ ROBLOX_COOKIE missing'),
+     'Roblox credentials: '+(session.status().available?'✅ ROBLOX_COOKIE set (validity not verified)':'❌ ROBLOX_COOKIE missing'),
+     'Session rotation: '+session.status().refreshState+' · '+session.status().storage,
      'Discord destination: '+(checked.ok?'✅ ':'❌ ')+checked.message,
      cfg.purchaseLogChannelId && cfg.purchaseLogChannelId!==channelId?'⚠️ Env purchase channel differs from the Astra Customs channel. Using <#'+channelId+'>.':'',
      'Last successful Roblox fetch: '+stamp(st?.lastSuccessAt),

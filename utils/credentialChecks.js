@@ -1,5 +1,6 @@
 const axios=require('axios');
 const {normalize}=require('./robloxCookie');
+const session=require('./robloxSession');
 
 // These are read-only GET requests. Never log or return secrets, headers,
 // cookies, raw upstream error bodies, or private user profile information.
@@ -31,9 +32,10 @@ async function safeGet(get,url,options,provider){
 }
 
 async function checkRobloxCookie({get=axios.get,env=process.env}={}){
-    const cookie=normalize(env.ROBLOX_COOKIE);
+    const managed=env===process.env&&get===axios.get;
+    const cookie=managed?session.cookie():normalize(env.ROBLOX_COOKIE);
     if(!cookie)return result('missing','ROBLOX_COOKIE is missing or malformed.');
-    const response=await safeGet(get,'https://users.roblox.com/v1/users/authenticated',{
+    const response=await safeGet(managed?(url,opts)=>session.call('get',url,opts):get,'https://users.roblox.com/v1/users/authenticated',{
         headers:{Cookie:'.ROBLOSECURITY='+cookie,Accept:'application/json'}},'Roblox');
     if(response.status!==200)return httpOutcome('Roblox',response.status);
     if(!ROBLOX_ID.test(String(response.data?.id||'')))

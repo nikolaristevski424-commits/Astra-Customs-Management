@@ -13,6 +13,7 @@ const orders = require('../utils/orders');
 const receipts = require('../utils/purchaseReceipts');
 const store = require('../utils/store');
 const {normalize}=require('../utils/robloxCookie');
+const session=require('../utils/robloxSession');
 const AUTH_RETRY_MS=6*60*60_000;
 const MANUAL_AUTH_RETRY_MS=30*60_000;
 function authCode(state){const code=Number(state.lastAuthStatus)||Number(String(state.lastError||'').match(/^HTTP (401|403):/)?.[1]);return code===401||code===403?code:null;}
@@ -116,14 +117,17 @@ function retryDelay(error, attempts) {
   return Math.max(POLL_INTERVAL_MS, Math.round(exponential * (0.85 + Math.random() * 0.3)));
 }
 async function requestPage(groupId, cookie, { cursor, limit=LIMIT }={}) {
-  cookie=normalize(cookie);
-  if(!cookie)throw Error('Missing or malformed Roblox credential.');
   const params = { transactionType:'Sale', limit, sortOrder:'Desc' };
   if (cursor) params.cursor = cursor;
-  const { data } = await axios.get('https://economy.roblox.com/v2/groups/'+encodeURIComponent(groupId)+'/transactions', {
-    params, timeout:20_000, maxRedirects:0, headers:{ Cookie:'.ROBLOSECURITY='+cookie, Accept:'application/json' },
-    validateStatus: code => code >= 200 && code < 300,
+  const url='https://economy.roblox.com/v2/groups/'+encodeURIComponent(groupId)+'/transactions';
+  // Explicit test credentials remain injectable; normal production calls use
+  // the shared manager, including every page after a cookie rotation.
+  const managed=cookie===undefined||normalize(cookie)===normalize(process.env.ROBLOX_COOKIE);
+  const response=managed?await session.call('get',url,{params}):await axios.get(url,{
+    params,timeout:20_000,maxRedirects:0,headers:{Cookie:'.ROBLOSECURITY='+normalize(cookie),Accept:'application/json'},
+    validateStatus:code=>code>=200&&code<300
   });
+  const {data}=response;
   if (!Array.isArray(data?.data)) throw new Error('Invalid Roblox transaction response; keeping checkpoint unchanged.');
   return { data:data.data, nextPageCursor:data.nextPageCursor || null };
 }
@@ -399,6 +403,7 @@ async function pollGroups(client,cookie) {
         if(authCode(state))console.info('[purchaseMonitor] Group '+groupId+' Roblox transaction access restored; monitoring resumed.');
         saveGroupState(groupId,{consecutiveFailures:0,nextRequestAt:0,lastError:null,lastAuthStatus:null,lastAuthWarningAt:0,lastManualAuthRetryAt:0,lastSuccessAt:Date.now(),
           lastTransactionCount:transactions.length});
+        if(cookie===undefined)await session.maybeRefresh();
       }catch(error) {
         const failures=state.consecutiveFailures+1,status=Number(error.response?.status)||0;
         if(readingRoblox&&(status===401||status===403)){
@@ -419,11 +424,10 @@ async function pollGroups(client,cookie) {
 }
 function start(client){
   if(started)return;
-  const cookie=normalize(process.env.ROBLOX_COOKIE);
-  if(!cookie){console.error('[purchaseMonitor] DISABLED: ROBLOX_COOKIE missing or malformed. Verify the existing authorized credential configuration.');return;}
+  if(!session.cookie()){console.error('[purchaseMonitor] DISABLED: ROBLOX_COOKIE missing or malformed. Verify the existing authorized credential configuration.');return;}
   started=true;
   console.log('[purchaseMonitor] Checking unique Roblox groups for new sales at most every 2 minutes (slower on errors); paginated requests are spaced.');
-  const loop=async()=>{try{await pollGroups(client,cookie)}catch(e){console.error('[purchaseMonitor] Poll failed; inspect storage and connectivity diagnostics.');}finally{setTimeout(loop,POLL_INTERVAL_MS).unref?.();}};
+  const loop=async()=>{try{await pollGroups(client)}catch(e){console.error('[purchaseMonitor] Poll failed; inspect storage and connectivity diagnostics.');}finally{setTimeout(loop,POLL_INTERVAL_MS).unref?.();}};
   loop();
 }
 function retryNow(groupId){

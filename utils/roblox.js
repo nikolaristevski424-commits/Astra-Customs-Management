@@ -8,23 +8,10 @@
 // a fallback for groups/collectible endpoints that don't have an Open
 // Cloud equivalent yet.
 
-let cachedCsrfToken = null;
-
-async function getCsrfToken(cookie) {
-    if (cachedCsrfToken) return cachedCsrfToken;
-    const axios = require('axios');
-    try {
-        await axios.post('https://auth.roblox.com/v2/logout', {}, { headers: { Cookie: `.ROBLOSECURITY=${cookie}` } });
-    } catch (error) {
-        const token = error.response?.headers?.['x-csrf-token'];
-        if (token) {
-            cachedCsrfToken = token;
-            return token;
-        }
-    }
-    return null;
-}
-
+const session=require('./robloxSession');
+// Do not call the logout endpoint to acquire CSRF tokens. The session
+// manager handles an explicit token-validation rejection on the actual request.
+async function getCsrfToken(){return session.csrfToken();}
 /**
  * Update a game pass's price via Roblox's Open Cloud game-passes API.
  * Needs `universeId` + `gamePassId`. Prefers ROBLOX_API_KEY; falls back
@@ -33,7 +20,7 @@ async function getCsrfToken(cookie) {
 async function updateGamePassPrice({ universeId, gamePassId, price }) {
     const axios = require('axios');
     const apiKey = process.env.ROBLOX_API_KEY;
-    const cookie = process.env.ROBLOX_COOKIE;
+    const cookie = session.cookie();
 
     if (!apiKey && !cookie) {
         return { success: false, reason: 'no_credentials' };
@@ -48,13 +35,12 @@ async function updateGamePassPrice({ universeId, gamePassId, price }) {
     if (apiKey) {
         headers['x-api-key'] = apiKey;
     } else {
-        headers.Cookie = `.ROBLOSECURITY=${cookie}`;
-        const csrf = await getCsrfToken(cookie);
-        if (csrf) headers['X-CSRF-TOKEN'] = csrf;
+        // The shared manager attaches the currently authorized session.
     }
 
     try {
-        await axios.patch(url, form, { headers });
+        if(apiKey)await axios.patch(url,form,{headers,maxRedirects:0});
+        else await session.call('patch',url,{data:form});
         return { success: true };
     } catch (error) {
         const status = error.response?.status;
@@ -67,27 +53,23 @@ async function updateGamePassPrice({ universeId, gamePassId, price }) {
 /** Legacy collectible (limited item) price update — kept for shops still selling limiteds instead of gamepasses. */
 async function updateCollectiblePrice(assetId, price) {
     const axios = require('axios');
-    const cookie = process.env.ROBLOX_COOKIE;
+    const cookie = session.cookie();
     if (!cookie) return { success: false, reason: 'no_credentials' };
 
     let collectibleId;
     try {
-        const { data } = await axios.get(`https://itemconfiguration.roblox.com/v1/collectibles/0/${assetId}`, {
-            headers: { Cookie: `.ROBLOSECURITY=${cookie}` },
-        });
+        const { data } = await session.call('get',`https://itemconfiguration.roblox.com/v1/collectibles/0/${assetId}`);
         collectibleId = data.collectibleItemId;
     } catch {
         return { success: false, reason: 'not_collectible' };
     }
     if (!collectibleId) return { success: false, reason: 'not_collectible' };
 
-    const csrf = await getCsrfToken(cookie);
-    if (!csrf) return { success: false, reason: 'csrf_failed' };
 
     try {
-        await axios.patch(
+        await session.call('patch',
             `https://itemconfiguration.roblox.com/v1/collectibles/${collectibleId}`,
-            {
+            {data:{
                 saleLocationConfiguration: { saleLocationType: 1, places: [] },
                 saleStatus: 0,
                 quantityLimitPerUser: 0,
@@ -95,8 +77,7 @@ async function updateCollectiblePrice(assetId, price) {
                 priceInRobux: price,
                 priceOffset: 0,
                 isFree: false,
-            },
-            { headers: { Cookie: `.ROBLOSECURITY=${cookie}`, 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf } }
+            },headers:{'Content-Type':'application/json'}}
         );
         return { success: true };
     } catch (error) {
@@ -118,26 +99,23 @@ async function updateCollectiblePrice(assetId, price) {
  */
 async function payoutGroupRobux({ groupId, robloxUserId, amount }) {
     const axios = require('axios');
-    const cookie = process.env.ROBLOX_COOKIE;
+    const cookie = session.cookie();
     if (!cookie) return { success: false, reason: 'no_credentials' };
 
-    const csrf = await getCsrfToken(cookie);
-    if (!csrf) return { success: false, reason: 'csrf_failed' };
 
     try {
-        await axios.post(
+        await session.call('post',
             `https://groups.roblox.com/v1/groups/${groupId}/payouts`,
-            {
+            {data:{
                 PayoutType: 'FixedAmount',
                 Recipients: [{ recipientId: Number(robloxUserId), recipientType: 'User', amount: Number(amount) }],
-            },
-            { headers: { Cookie: `.ROBLOSECURITY=${cookie}`, 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf } }
+            },headers:{'Content-Type':'application/json'}}
         );
         return { success: true };
     } catch (error) {
         const status = error.response?.status;
         const body = error.response?.data;
-        if (body?.challengeId || status === 403) {
+        if (body?.challengeRequired || body?.challengeId || status === 403) {
             return { success: false, reason: 'challenge_required', message: 'Roblox is requiring an additional security challenge (2FA) on this payout. It has to be completed manually on roblox.com by whoever holds the group funds — this can\'t be automated further.' };
         }
         return { success: false, reason: 'request_failed', status, message: body?.errors?.[0]?.message || error.message };
