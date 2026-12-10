@@ -12,6 +12,11 @@ const paymentPool = require('../utils/paymentPool');
 const orders = require('../utils/orders');
 const receipts = require('../utils/purchaseReceipts');
 const store = require('../utils/store');
+const {normalize}=require('../utils/robloxCookie');
+const AUTH_RETRY_MS=6*60*60_000;
+const MANUAL_AUTH_RETRY_MS=30*60_000;
+function authCode(state){const code=Number(state.lastAuthStatus)||Number(String(state.lastError||'').match(/^HTTP (401|403):/)?.[1]);return code===401||code===403?code:null;}
+function authMessage(status){return status===401?'Roblox rejected the configured session. Verify the authorized Roblox credential; purchase monitoring is paused.':'Roblox denied group transaction access. Verify the account has group finance permissions; purchase monitoring is paused.';}
 
 // Check unique Roblox groups at most every two minutes.
 const POLL_INTERVAL_MS = 2 * 60_000;
@@ -111,10 +116,12 @@ function retryDelay(error, attempts) {
   return Math.max(POLL_INTERVAL_MS, Math.round(exponential * (0.85 + Math.random() * 0.3)));
 }
 async function requestPage(groupId, cookie, { cursor, limit=LIMIT }={}) {
+  cookie=normalize(cookie);
+  if(!cookie)throw Error('Missing or malformed Roblox credential.');
   const params = { transactionType:'Sale', limit, sortOrder:'Desc' };
   if (cursor) params.cursor = cursor;
   const { data } = await axios.get('https://economy.roblox.com/v2/groups/'+encodeURIComponent(groupId)+'/transactions', {
-    params, timeout:20_000, headers:{ Cookie:'.ROBLOSECURITY='+cookie },
+    params, timeout:20_000, maxRedirects:0, headers:{ Cookie:'.ROBLOSECURITY='+cookie, Accept:'application/json' },
     validateStatus: code => code >= 200 && code < 300,
   });
   if (!Array.isArray(data?.data)) throw new Error('Invalid Roblox transaction response; keeping checkpoint unchanged.');
@@ -384,15 +391,27 @@ async function pollGroups(client,cookie) {
       const now=Date.now();
       if(now < nextEligiblePollAt(state)) continue;
       markPollStarted(groupId,now);
+      let readingRoblox=true;
       try {
         const {transactions,hasMore}=await scanSince(groupId,cookie,state);
+        readingRoblox=false;
         await processGroup(client,groupId,destinations,transactions,{hasMore});
-        saveGroupState(groupId,{consecutiveFailures:0,nextRequestAt:0,lastError:null,lastSuccessAt:Date.now(),
+        if(authCode(state))console.info('[purchaseMonitor] Group '+groupId+' Roblox transaction access restored; monitoring resumed.');
+        saveGroupState(groupId,{consecutiveFailures:0,nextRequestAt:0,lastError:null,lastAuthStatus:null,lastAuthWarningAt:0,lastManualAuthRetryAt:0,lastSuccessAt:Date.now(),
           lastTransactionCount:transactions.length});
       }catch(error) {
-        const failures=state.consecutiveFailures+1,delay=retryDelay(error,failures);
-        saveGroupState(groupId,{consecutiveFailures:failures,nextRequestAt:Date.now()+delay,lastError:'HTTP '+(error.response?.status||'network')+': '+error.message.slice(0,180)});
-        console.warn('[purchaseMonitor] Group '+groupId+' '+(error.response?.status||'network')+'; retry in '+Math.ceil(delay/1000)+'s. '+error.message);
+        const failures=state.consecutiveFailures+1,status=Number(error.response?.status)||0;
+        if(readingRoblox&&(status===401||status===403)){
+          const warn=!state.lastAuthWarningAt||authCode(state)!==status;
+          const delay=AUTH_RETRY_MS;
+          saveGroupState(groupId,{consecutiveFailures:failures,nextRequestAt:Date.now()+delay,lastError:'HTTP '+status+': '+authMessage(status),lastAuthStatus:status,lastAuthWarningAt:warn?Date.now():state.lastAuthWarningAt});
+          if(warn)console.warn('[purchaseMonitor] Group '+groupId+' HTTP '+status+': '+authMessage(status)+' Automatic recheck in 6 hours. After fixing credentials use /purchases retry.');
+        }else{
+          const delay=retryDelay(error,failures);
+          const message=readingRoblox?'Roblox transaction request failed; checkpoint unchanged.':'Purchase processing failed; existing receipt records retained.';
+          saveGroupState(groupId,{consecutiveFailures:failures,nextRequestAt:Date.now()+delay,lastError:(readingRoblox?'HTTP '+(status||'network'):'Processing error')+': '+message,lastAuthStatus:null,lastAuthWarningAt:0});
+          console.warn('[purchaseMonitor] Group '+groupId+' '+message+' Retry in '+Math.ceil(delay/1000)+'s.');
+        }
       }
       break;
     }
@@ -400,22 +419,27 @@ async function pollGroups(client,cookie) {
 }
 function start(client){
   if(started)return;
-  const cookie=String(process.env.ROBLOX_COOKIE||'').trim().replace(/^\.ROBLOSECURITY=/,'');
-  if(!cookie){console.error('[purchaseMonitor] DISABLED: ROBLOX_COOKIE missing. Group transactions require a cookie authorized for group finances.');return;}
+  const cookie=normalize(process.env.ROBLOX_COOKIE);
+  if(!cookie){console.error('[purchaseMonitor] DISABLED: ROBLOX_COOKIE missing or malformed. Verify the existing authorized credential configuration.');return;}
   started=true;
   console.log('[purchaseMonitor] Checking unique Roblox groups for new sales at most every 2 minutes (slower on errors); paginated requests are spaced.');
-  const loop=async()=>{try{await pollGroups(client,cookie)}catch(e){console.error('[purchaseMonitor] Poll failed:',e)}finally{setTimeout(loop,POLL_INTERVAL_MS).unref?.();}};
+  const loop=async()=>{try{await pollGroups(client,cookie)}catch(e){console.error('[purchaseMonitor] Poll failed; inspect storage and connectivity diagnostics.');}finally{setTimeout(loop,POLL_INTERVAL_MS).unref?.();}};
   loop();
 }
 function retryNow(groupId){
   const state = getGroupState(groupId);
   // Never let a manual retry override Roblox's rate-limit response.
   if (state.nextRequestAt > Date.now() && String(state.lastError||'').startsWith('HTTP 429')) {
-    return {scheduled:false,nextRequestAt:state.nextRequestAt};
+    return {scheduled:false,reason:'rate_limit',nextRequestAt:state.nextRequestAt};
   }
-  saveGroupState(groupId,{nextRequestAt:0,consecutiveFailures:0});
+  if(authCode(state)){
+    const now=Date.now();
+    const eligible=(state.lastManualAuthRetryAt||0)+MANUAL_AUTH_RETRY_MS;
+    if(state.lastManualAuthRetryAt&&now<eligible)return {scheduled:false,reason:'auth_cooldown',nextRequestAt:eligible};
+    saveGroupState(groupId,{nextRequestAt:0,lastManualAuthRetryAt:now});
+  }else saveGroupState(groupId,{nextRequestAt:0,consecutiveFailures:0});
   return {scheduled:true,nextRequestAt:nextEligiblePollAt(getGroupState(groupId))};
 }
 module.exports={start,fetchRecentTransactions,scanSince,processGroup,pollGroups,transactionKey,retryDelay,
   getGroupState,recordPurchase,retryNow,nextEligiblePollAt,purchaseLogChannel,
-  POLL_INTERVAL_MS,PAGE_GAP_MS,INITIAL_RECOVERY_MS,LOOKBACK_MS,ASTRA_GUILD_ID,ASTRA_PURCHASE_CHANNEL_ID,purchaseDestinationIssue};
+  POLL_INTERVAL_MS,PAGE_GAP_MS,INITIAL_RECOVERY_MS,LOOKBACK_MS,ASTRA_GUILD_ID,ASTRA_PURCHASE_CHANNEL_ID,purchaseDestinationIssue,authCode,AUTH_RETRY_MS,MANUAL_AUTH_RETRY_MS};
