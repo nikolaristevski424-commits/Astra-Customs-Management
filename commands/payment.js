@@ -1,7 +1,7 @@
 const { withFooter } = require('../utils/footerBranding');
 const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const config = require('../utils/config');
-const perms = require('../utils/permissions');
+const access = require('../utils/paymentAccess');
 const pool = require('../utils/paymentPool');
 const roblox = require('../utils/roblox');
 const discounts = require('../utils/discounts');
@@ -38,12 +38,12 @@ module.exports = {
             sub
                 .setName('create')
                 .setDescription('Create a payment link and reserve a game pass')
-                .addIntegerOption((o) => o.setName('price').setDescription('Price in Robux').setRequired(true).setMinValue(0))
+                .addIntegerOption((o) => o.setName('price').setDescription('Price in Robux').setRequired(true).setMinValue(1))
                 .addIntegerOption((o) => o.setName('package_id').setDescription('Approved package to deliver after payment').setAutocomplete(true))
                 .addUserOption((o) => o.setName('customer').setDescription('Discord customer who should receive the files'))
                 .addIntegerOption((o)=>o.setName('order_id').setDescription('Optional tracked order ID to link this Roblox payment').setMinValue(1))
                 .addStringOption((o) => o.setName('discount_code').setDescription('Optional discount code').setMaxLength(32))
-                .addStringOption((o) => o.setName('note').setDescription('What this payment is for (shown in /payment pool)'))
+                .addStringOption((o) => o.setName('note').setDescription('What this payment is for (shown in /payment status)'))
         )
         .addSubcommand((sub) =>
             sub
@@ -78,20 +78,22 @@ module.exports = {
         const group = interaction.options.getSubcommandGroup(false);
         const sub = interaction.options.getSubcommand();
         if (group === 'verify' && sub === 'ownership') return interaction.respond([]);
-        if (!perms.isManager(interaction.member, cfg)) return interaction.respond([]);
+        if (!access.canUse(interaction,cfg,sub,group)) return interaction.respond([]);
+        const manager=access.manager(interaction,cfg);
 
-        const focused = interaction.options.getFocused().toLowerCase();
+        const focused = String(interaction.options.getFocused()).toLowerCase();
         if (sub === 'create' && interaction.options.getFocused(true).name === 'package_id') {
+            if(!manager)return interaction.respond([]);
             const approved = packages.list(guildId, 'approved')
                 .filter((pkg) => delivery.hasDelivery(pkg) && (`${pkg.id}`.includes(focused) || pkg.name.toLowerCase().includes(focused)))
                 .slice(0, 25);
             return interaction.respond(approved.map((pkg) => ({ name: `#${pkg.id} ${pkg.name} (${delivery.summary(pkg)})`.slice(0,100), value: pkg.id })));
         }
         const statuses = pool.listStatus(guildId);
-        const relevant = sub === 'release' ? statuses.filter((s) => s.reserved) : statuses;
+        const relevant = (sub === 'release' ? statuses.filter((s) => s.reserved) : statuses).filter(s=>manager||access.canViewSlot(interaction,cfg,s));
         const filtered = relevant.filter((s) => s.gamePassId.includes(focused)).slice(0, 25);
         await interaction.respond(
-            filtered.map((s) => ({ name: `${s.gamePassId}${s.reserved ? ` (reserved${s.note ? `: ${s.note}` : ''})` : ' (free)'}`, value: s.gamePassId }))
+            filtered.map((s) => ({ name: `${s.gamePassId}${s.reserved ? ` (reserved${s.note ? `: ${s.note}` : ''})` : ' (free)'}`.slice(0,100), value: s.gamePassId }))
         );
     },
 
@@ -102,9 +104,10 @@ module.exports = {
         const sub = interaction.options.getSubcommand();
         const group = interaction.options.getSubcommandGroup(false);
         const isOwnershipCheck = group === 'verify' && sub === 'ownership';
-        if (isOwnershipCheck ? !perms.isStaff(interaction.member, cfg) : !perms.isManager(interaction.member, cfg)) {
-            return interaction.reply({ content: 'You do not have permission to use this command.', ephemeral: true });
+        if (!access.canUse(interaction,cfg,sub,group)) {
+            return interaction.reply({ content: sub==='release'?'Only Management Team and above can release payment reservations.':'This payment command requires the Designer Team or authorized management role.', ephemeral: true });
         }
+        const manager=access.manager(interaction,cfg);
 
         if (isOwnershipCheck) {
             const assetType = interaction.options.getString('asset_type', true);
@@ -135,19 +138,23 @@ module.exports = {
 
         if (sub === 'status') {
             const statuses = pool.listStatus(guildId);
-            const lines = statuses.map((s) => (s.reserved ? `🔒 \`${s.gamePassId}\` — reserved ${formatSince(s.reservedAt)}${s.note ? ` — ${s.note}` : ''}` : `🟢 \`${s.gamePassId}\` — free`));
-            return interaction.reply({ content: lines.join('\n'), ephemeral: true });
+            const lines = statuses.map((s) => (s.reserved ? `🔒 \`${s.gamePassId}\` — reserved ${formatSince(s.reservedAt)}${s.note && access.canViewSlot(interaction,cfg,s) ? ` — ${s.note}` : ''}` : `🟢 \`${s.gamePassId}\` — free`));
+            const text=lines.join('\n');
+            return interaction.reply({ content: text.length<=1900?text:'Payment pool: '+statuses.filter(s=>!s.reserved).length+' free / '+statuses.length+' total. Use /payment verify link to find an accessible reservation.', ephemeral: true, allowedMentions:{parse:[]} });
         }
 
         if (sub === 'release') {
             const id = interaction.options.getString('gamepass_id', true);
+            if(!pool.getPoolIds().includes(id))return interaction.reply({content:'That game pass is not in the configured payment pool.',ephemeral:true});
             const released = pool.release(guildId, id);
             return interaction.reply({ content: released ? `Released \`${id}\` back into the pool.` : `\`${id}\` wasn't reserved.`, ephemeral: true });
         }
 
         if (group === 'verify' && sub === 'link') {
             const id = interaction.options.getString('gamepass_id', true);
-            return interaction.reply(withFooter({ content: buildLinkMessage(cfg, id), components: [buildLinkButtons(cfg, id)] }));
+            const slot=pool.listStatus(guildId).find(s=>s.gamePassId===id);
+            if(!slot||!access.canViewSlot(interaction,cfg,slot))return interaction.reply({content:'You can only retrieve payment links you created. Ask management for other reservations.',ephemeral:true});
+            return interaction.reply(withFooter({ content: buildLinkMessage(cfg, id), components: [buildLinkButtons(cfg, id)],allowedMentions:{parse:[]} }));
         }
 
         if (sub === 'create') {
@@ -164,8 +171,12 @@ module.exports = {
             const orderId = interaction.options.getInteger('order_id');
             const orderRecord=orderId?orders.findOrder(guildId,orderId):null;
             if(orderId && !orderRecord)return interaction.reply({content:'That tracked order ID does not exist.',flags:64});
-            if(orderRecord && ['Void','Cancelled','Delivered'].includes(orderRecord.status))return interaction.reply({content:'That order is not awaiting payment.',flags:64});
+            if(!Number.isSafeInteger(price)||price<1)return interaction.reply({content:'Payment price must be at least R$1.',ephemeral:true});
+            if(!manager&&packageId)return interaction.reply({content:'Automatic package delivery links require management approval. You can still create normal customer payment links.',ephemeral:true});
+            if(orderRecord && !access.canLinkOrder(interaction,cfg,orderRecord))return interaction.reply({content:'You can only link a payment to an order assigned to you.',ephemeral:true});
+            if(orderRecord && orderRecord.status!=='Not Paid')return interaction.reply({content:'That order is not awaiting payment.',flags:64});
             if(orderRecord && customer && customer.id!==orderRecord.customerId)return interaction.reply({content:'Customer does not match the tracked order.',flags:64});
+            if(!manager&&orderRecord&&Number.isFinite(orderRecord.price)&&orderRecord.price>0&&price!==orderRecord.price)return interaction.reply({content:'Use the tracked order price or ask management to update the quote first.',ephemeral:true});
             let packageRecord = null;
             if (packageId) {
                 packageRecord = packages.find(guildId, packageId);
@@ -192,12 +203,14 @@ module.exports = {
             }
 
             const gamePassId = pool.pickAvailable(guildId, note, undefined, {
+                createdBy:interaction.user.id,
+                requestedPrice:finalPrice,
                 packageId: packageRecord?.id || null,
                 customerDiscordId: customer?.id || orderRecord?.customerId || null,
                 orderId: orderRecord?.id || null,
             });
             if (!gamePassId) {
-                return interaction.reply({ content: 'Every payment game pass is currently reserved. Free one up with `/payment release`, or check `/payment pool`.', ephemeral: true });
+                return interaction.reply({ content: 'Every payment game pass is currently reserved. Ask management to release an unused reservation, or check `/payment status`.', ephemeral: true });
             }
 
             await interaction.deferReply();
@@ -219,7 +232,7 @@ module.exports = {
                 }
             }
 
-            return interaction.editReply(withFooter({ content: buildLinkMessage(cfg, gamePassId, finalPrice, discount ? { original: price, savings: discount.savings, code: discount.code } : null), components: [buildLinkButtons(cfg, gamePassId)] }));
+            return interaction.editReply(withFooter({ content: buildLinkMessage(cfg, gamePassId, finalPrice, discount ? { original: price, savings: discount.savings, code: discount.code } : null), components: [buildLinkButtons(cfg, gamePassId)],allowedMentions:{parse:[]} }));
         }
     },
 };

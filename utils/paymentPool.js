@@ -60,14 +60,14 @@ function release(guildId, gamePassId) {
     return released;
 }
 
-/** Status of every configured pool slot, for /payment pool. */
+/** Status of every configured pool slot, for /payment status. */
 function listStatus(guildId, ttlMs = DEFAULT_TTL_MS) {
     const poolIds = getPoolIds();
     const state = getState(guildId);
     return poolIds.map((id) => {
         const record = state[id];
         const reserved = !isExpired(record, ttlMs);
-        return { gamePassId: id, reserved, reservedAt: reserved ? record.reservedAt : null, note: reserved ? record.note : null };
+        return { gamePassId: id, reserved, reservedAt: reserved ? record.reservedAt : null, note: reserved ? record.note : null, createdBy:reserved ? record.createdBy||null : null };
     });
 }
 
