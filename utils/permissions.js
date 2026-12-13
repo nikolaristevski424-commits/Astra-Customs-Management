@@ -53,7 +53,7 @@ function isTicketStaff(member, config) {
 function isDesigner(member,config){
     // Design Team membership grants access to everyday creative tools;
     // commission tiers are a separate payout calculation.
-    const roles=['1566227474688381088',
+    const roles=[...require('./chainOfCommand').ids('designer'),
         ...(Array.isArray(config?.designerApplicationAcceptRoleId)?config.designerApplicationAcceptRoleId:
             config?.designerApplicationAcceptRoleId?[config.designerApplicationAcceptRoleId]:[]),
         ...Object.keys(config?.commissionRates||{})];
