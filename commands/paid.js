@@ -4,6 +4,7 @@ const partner=require('../utils/partnerPosts');
 const queue=require('../utils/sponsoredQueue');
 const giveaways=require('../utils/giveaways');
 const config=require('../utils/config');
+const {renameTicket}=require('../utils/sponsorshipTicketName');
 function common(sub,kind,name=kind){
  return sub.setName(name).setDescription('Schedule a sponsored '+(kind==='ad'?'advertisement':'giveaway'))
  .addUserOption(o=>o.setName('buyer').setDescription('Customer who purchased this sponsorship').setRequired(true))
@@ -12,7 +13,7 @@ function common(sub,kind,name=kind){
  .addStringOption(o=>o.setName('invite').setDescription('Discord server invite URL').setRequired(true).setMaxLength(200))
  ;
 }
-function pingOptions(sub){return sub.addStringOption(o=>o.setName('date').setDescription('Optional: 12/10/2026 3 PM or 2026-12-10 (Central time); blank = automatic'))
+function pingOptions(sub){return sub.addIntegerOption(o=>o.setName('price').setDescription('Confirmed sponsorship payment in Robux (for the ticket name)').setMinValue(1)).addStringOption(o=>o.setName('date').setDescription('Optional: 12/10/2026 3 PM or 2026-12-10 (Central time); blank = automatic'))
  .addChannelOption(o=>o.setName('ticket').setDescription('Buyer’s open marketplace ticket (auto-detected when unique)').addChannelTypes(ChannelType.GuildText))
  .addStringOption(o=>o.setName('tier').setDescription('Confirmed purchased service level').addChoices(...queue.TIERS))
  .addStringOption(o=>o.setName('ping').setDescription('Notification type').addChoices(...partner.pingChoices))
@@ -74,7 +75,7 @@ module.exports={data,async execute(i){
  if(sub==='link-ticket'){
   const id=i.options.getInteger('id',true),item=queue.state(guildId).items.find(x=>x.id===id);
   if(!item||item.status!=='queued')return i.editReply('Select an existing queued sponsorship.');
-  try{const ticketId=queue.ticketFor(guildId,item.buyerId,i.options.getChannel('ticket',true).id);queue.change(guildId,id,{ticketId});return i.editReply('Linked sponsorship #'+id+' to <#'+ticketId+'>. Future updates will be sent there.'+await queue.persist());}
+  try{const ticketId=queue.ticketFor(guildId,item.buyerId,i.options.getChannel('ticket',true).id);const linked=queue.change(guildId,id,{ticketId});const saved=await queue.persist();const renamed=await renameTicket(i.client,guildId,linked);return i.editReply('Linked sponsorship #'+id+' to <#'+ticketId+'>. Future updates will be sent there.'+saved+renamed);}
   catch(e){return i.editReply(e.message);}
  }
  if(sub==='cancel'){
@@ -120,9 +121,13 @@ async function executeBooking(i,sub){
    return i.editReply('Choose the giveaway destination using channel, or configure it with /panel sponsorships giveaway_channel.');
  }
  let ticketId;try{ticketId=queue.ticketFor(guildId,buyer.id,i.options.getChannel('ticket')?.id,i.channelId);}catch(e){return i.editReply(e.message);}
- const item=queue.add(guildId,{ticketId,tier,kind:sub,buyerId:buyer.id,server:i.options.getString('server',true),body:i.options.getString(sub==='ad'?'ad':'prize',true),invite,requestedAt,pingType:i.options.getString('ping')||'none',pingRoleId:i.options.getRole('ping_role')?.id||null,durationMs,winnerCount:sub==='giveaway'?(i.options.getInteger('winners')||1):1,channelIdOverride});
+ const price=i.options.getInteger('price');
+ if(price!==null&&price!==undefined&&(!Number.isSafeInteger(price)||price<1))return i.editReply('Enter a positive whole Robux payment amount.');
+ const item=queue.add(guildId,{ticketId,price:price??null,tier,kind:sub,buyerId:buyer.id,server:i.options.getString('server',true),body:i.options.getString(sub==='ad'?'ad':'prize',true),invite,requestedAt,pingType:i.options.getString('ping')||'none',pingRoleId:i.options.getRole('ping_role')?.id||null,durationMs,winnerCount:sub==='giveaway'?(i.options.getInteger('winners')||1):1,channelIdOverride});
  const entry=queue.schedule(queue.state(guildId)).find(x=>x.id===item.id);
- await i.editReply('Sponsorship **#'+item.id+'** added at position **#'+entry.position+'**. Estimated publication <t:'+Math.floor(entry.due/1000)+':F>. '+(ticketId?'Ticket: <#'+ticketId+'>.':'No unique marketplace ticket found; use /paid link-ticket to link one.')+await queue.persist());
+ const saved=await queue.persist();
+ const renamed=await renameTicket(i.client,guildId,item);
+ await i.editReply('Sponsorship **#'+item.id+'** added at position **#'+entry.position+'**. Estimated publication <t:'+Math.floor(entry.due/1000)+':F>. '+(ticketId?'Ticket: <#'+ticketId+'>.':'No unique marketplace ticket found; use /paid link-ticket to link one.')+saved+renamed);
  await queue.tickGuild(i.client,guildId);
 }
 module.exports.giveawayOptions=giveawayOptions;
