@@ -6,7 +6,7 @@ function slug(value){
 function priceLabel(price){
  if(!Number.isSafeInteger(price)||price<1)return '';
  // Compact only when the decimal represents the exact amount.
- return price>=1000&&price%100===0?String(price/1000).replace('.','-')+'k-robux':price+'-robux';
+ return price>=1000&&price%1000===0?String(price/1000)+'k-robux':price+'-robux';
 }
 function ticketName(item){
  const ping=({everyone:'e-ping',here:'h-ping',role:'role-ping',none:'no-ping'})[item.pingType]||'no-ping';
