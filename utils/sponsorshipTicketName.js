@@ -8,11 +8,11 @@ function priceLabel(price){
  // Compact only when the decimal represents the exact amount.
  return price>=1000&&price%1000===0?String(price/1000)+'k-robux':price+'-robux';
 }
-function ticketName(item){
+function ticketName(item,openerName){
  const ping=({everyone:'e-ping',here:'h-ping',role:'role-ping',none:'no-ping'})[item.pingType]||'no-ping';
  const amount=priceLabel(item.price);
- const sponsor=slug(item.server)||'sponsor';
- return [ping,amount,sponsor].filter(Boolean).join('-').slice(0,100).replace(/-+$/,'');
+ const opener=slug(openerName)||'customer';
+ return [ping,amount,opener].filter(Boolean).join('-').slice(0,100).replace(/-+$/,'');
 }
 function eligible(guildId,item){
  const record=tickets.get(guildId,item.ticketId);
@@ -23,8 +23,10 @@ function eligible(guildId,item){
 async function renameTicket(client,guildId,item){
  if(!item.ticketId)return '';
  if(!eligible(guildId,item))return ' Ticket rename skipped: no matching open marketplace ticket.';
- const name=ticketName(item);
  try{
+  const opener=await client.users.fetch(item.buyerId);
+  if(opener?.id!==item.buyerId||!slug(opener.username))return ' Ticket rename skipped: opener username unavailable. Booking remains saved.';
+  const name=ticketName(item,opener.username);
   const channel=await client.channels.fetch(item.ticketId);
   if(channel?.guildId!==guildId||channel.type!==ChannelType.GuildText||!eligible(guildId,item))return ' Ticket rename skipped: channel is no longer an eligible marketplace ticket.';
   if(channel.name!==name){

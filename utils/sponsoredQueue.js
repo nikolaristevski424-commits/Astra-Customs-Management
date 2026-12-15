@@ -45,7 +45,8 @@ async function persist(){
  }
 }
 function paidBanner(){return process.env.PAID_AD_BANNER_URL||'https://raw.githubusercontent.com/nikolaristevski424-commits/Astra-Customs-Management/main/assets/banners/paid-ad-banner.webp';}
-function gap(ping){return (ping==='everyone'?5:3)*DAY;}
+// All automatic regular sponsorships share one 72-hour cooldown.
+function gap(){return 3*DAY;}
 const DATE_HELP='Use YYYY-MM-DD (e.g. 2026-12-10) or MM/DD/YYYY (e.g. 12/10/2026), optionally followed by a time like 3:30 PM. All plain dates use Central time; date-only bookings use noon. Leave blank or type auto for automatic scheduling.';
 const localClock=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 function calendarValid(y,m,d){
@@ -164,7 +165,7 @@ function panelPayload(cfg,guildId,type){
  divider();
  block('### Posting options\n**Standard** — Regular queue.\n**Priority · 350 Robux** — Skip standard bookings and take the next regular slot.\n**Instant · 499 Robux** — Posts today, or the following available calendar day if today is occupied.');
  divider();
- block('### Scheduling rules\n**Everyone ping:** 5-day cooldown\n**Here ping:** 3-day cooldown\nInstant overrides the cooldown and shifts the remaining schedule. Ownership can set a fixed manual date that bypasses cooldowns. Automatic dates are estimates.');
+ block('### Scheduling rules\n**One paid ad or sponsored giveaway every 3 days** — regardless of ping type.\nInstant overrides the cooldown and shifts the remaining schedule. Ownership can set a fixed manual date that bypasses cooldowns. Automatic dates are estimates.');
  block('-# To purchase a sponsorship or upgrade, open a Marketplace ticket in the Support Center: <#1497580809752805456>.');
  const row=new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId('sponsor_calculator').setLabel('Queue Calculator').setEmoji('🧮').setStyle(ButtonStyle.Primary));
  return withFooter({flags:MessageFlags.IsComponentsV2,components:[box,row],allowedMentions:{parse:[]}},cfg);
@@ -228,7 +229,7 @@ function queueNoticePayload(cfg,item,event){
  const direction=!p?0:Math.sign(p.position-n.position);
  const embed=new EmbedBuilder().setColor(direction>0?0x28a88e:direction<0?0xde6571:0x6178dc)
   .setTitle(p?'Sponsorship Queue Updated':'Sponsorship Booking Confirmed')
-  .setDescription((direction>0?'**Moved up in the queue!** ':direction<0?'**Moved down in the queue.** ':'')+'Your '+(item.kind==='giveaway'?'sponsored giveaway':'advertisement')+' position and estimated posting time have been updated by Astra Customs.\n\n**Queue interval:** 5 days after @everyone; 3 days after @here.\n**Priority:** 350 Robux — next regular slot.\n**Instant:** 499 Robux — today or the next available calendar day.')
+  .setDescription((direction>0?'**Moved up in the queue!** ':direction<0?'**Moved down in the queue.** ':'')+'Your '+(item.kind==='giveaway'?'sponsored giveaway':'advertisement')+' position and estimated posting time have been updated by Astra Customs.\n\n**Queue interval:** One paid ad or sponsored giveaway every 3 days, regardless of ping type.\n**Priority:** 350 Robux — next regular slot.\n**Instant:** 499 Robux — today or the next available calendar day.')
   .addFields(
    {name:'Previous position',value:p?'#'+p.position:'New booking',inline:true},
    {name:'New position',value:'#'+n.position,inline:true},
@@ -240,13 +241,28 @@ function queueNoticePayload(cfg,item,event){
   ).setFooter({text:'Astra Customs | Automated sponsorship updates'}).setTimestamp();
  return withFooter({embeds:[new EmbedBuilder().setImage(paidBanner()),embed],allowedMentions:{parse:[]}},cfg);
 }
+function reconcileCadence(guildId,now=Date.now()){
+ const s=state(guildId);
+ if(!s.items.some(x=>x.status==='queued'))return false;
+ const migration=s.cadenceVersion!==2;
+ const missing=s.items.some(x=>x.status==='queued'&&!x.queueSnapshot);
+ if(!migration&&!missing)return false;
+ mutate(guildId,v=>{
+  const scheduled=schedule(v,now);
+  const candidates=migration?scheduled:scheduled.filter(x=>!x.queueSnapshot);
+  captureChanges(v,[],candidates);
+  v.cadenceVersion=2;
+  return v;
+ });
+ return true;
+}
 async function notifyPositions(client,guildId){
  if(notifying.has(guildId))return;notifying.add(guildId);
  try{
  const cfg=config.getConfig(guildId);
- // Seed legacy bookings once, without sending recurring clock-drift updates.
- if(schedule(state(guildId)).some(x=>x.status==='queued'&&!x.queueSnapshot))
-   mutate(guildId,s=>{captureChanges(s,[],schedule(s));return s;});
+ // Reconcile stored estimates once after the new cadence is deployed.
+ // Do not generate recurring notices from ordinary clock drift.
+ reconcileCadence(guildId);
  for(const entry of state(guildId).items){
   for(const event of [...(entry.queueNotices||[])]){
    const current=state(guildId).items.find(x=>x.id===entry.id);
@@ -296,6 +312,7 @@ function pingFor(x){
 async function tickGuild(client,guildId){
  if(running.has(guildId))return;running.add(guildId);
  try{
+ reconcileCadence(guildId);
  const s=state(guildId);
  // An interrupted send may already have been delivered: never blindly repost.
  for(const x of s.items.filter(x=>x.status==='posting'))change(guildId,x.id,{status:'review',error:'Interrupted publication; verify Discord before retrying.'});
@@ -349,4 +366,4 @@ function start(client){
  const run=async()=>{for(const id of client.guilds.cache.keys())try{await tickGuild(client,id);}catch(e){console.error('[sponsoredQueue]',e.message);}};
  run();const timer=setInterval(run,60000);timer.unref?.();
 }
-module.exports={state,schedule,gap,manualDate,reschedule,persist,DATE_HELP,estimate,calculatorPayload,ticketFor,upgrade,captureChanges,queueNoticePayload,TIERS,localDay,nextDay,paidBanner,parseDate,add,change,cancel,markPosted,recordPanel,panelPayload,refresh,notifyPositions,tickGuild,start};
+module.exports={state,schedule,gap,reconcileCadence,manualDate,reschedule,persist,DATE_HELP,estimate,calculatorPayload,ticketFor,upgrade,captureChanges,queueNoticePayload,TIERS,localDay,nextDay,paidBanner,parseDate,add,change,cancel,markPosted,recordPanel,panelPayload,refresh,notifyPositions,tickGuild,start};

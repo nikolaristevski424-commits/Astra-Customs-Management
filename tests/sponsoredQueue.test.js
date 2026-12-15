@@ -4,11 +4,11 @@ const queue=require('../utils/sponsoredQueue');
 const portfolio=require('../commands/portfolio');
 const paid=require('../commands/paid');
 const DAY=86400000;
-test('shared schedule honors the preceding ping and requested date',()=>{
+test('shared schedule uses three days regardless of ping',()=>{
  const t=Date.UTC(2026,11,1);
  const items=[{id:1,kind:'ad',status:'queued',requestedAt:t,pingType:'everyone'},{id:2,kind:'giveaway',status:'queued',requestedAt:t,pingType:'here'},{id:3,kind:'ad',status:'queued',requestedAt:t,pingType:'everyone'}];
- assert.deepEqual(queue.schedule({items,lastPostedAt:0},t).map(x=>x.due),[t,t+5*DAY,t+8*DAY]);
- assert.equal(queue.schedule({items,lastPostedAt:t,lastPing:'everyone'},t)[0].due,t+5*DAY);
+ assert.deepEqual(queue.schedule({items,lastPostedAt:0},t).map(x=>x.due),[t,t+3*DAY,t+6*DAY]);
+ assert.equal(queue.schedule({items,lastPostedAt:t,lastPing:'everyone'},t)[0].due,t+3*DAY);
  assert.equal(queue.parseDate('2026-12-01T12:00-06:00'),t+18*3600000);
  assert.equal(queue.parseDate('2026-12-01'),t+18*3600000);
 });
@@ -27,7 +27,7 @@ test('priority takes the next regular slot without skipping cooldown',()=>{
  const items=[{id:1,status:'queued',requestedAt:t,pingType:'here'},{id:2,status:'queued',requestedAt:t+1000,pingType:'everyone',tier:'priority'}];
  const result=queue.schedule({items,lastPostedAt:t,lastPing:'everyone'},t);
  assert.deepEqual(result.map(x=>x.id),[2,1]);
- assert.deepEqual(result.map(x=>x.due),[t+5*DAY,t+10*DAY]);
+ assert.deepEqual(result.map(x=>x.due),[t+3*DAY,t+6*DAY]);
 });
 test('instant bypasses cooldown but never posts twice on a Chicago calendar day',()=>{
  const t=Date.UTC(2026,11,1,18);
@@ -100,12 +100,12 @@ test('upward and downward notifications are color coded',()=>{
  const down=queue.queueNoticePayload(cfg,item,{previous:event.current,current:{position:4,due:3000,tier:'standard'}}).embeds[1].toJSON();
  assert.equal(down.color,0xde6571);assert.match(down.description,/Moved down/);
 });
-test('instant posting tomorrow resets all regular dates from its actual ping',()=>{
+test('instant posting tomorrow resets regular dates using the uniform interval',()=>{
  const t=Date.UTC(2026,11,1,18),next=Date.UTC(2026,11,2,6);
  const items=[{id:1,status:'queued',requestedAt:t,pingType:'here'},{id:2,status:'queued',requestedAt:t,pingType:'everyone',tier:'instant'}];
  const before=queue.schedule({items:[items[0]],lastPostedAt:t,lastPing:'here'},t);
  const after=queue.schedule({items,lastPostedAt:t,lastPing:'here'},t);
- assert.equal(after[0].due,next);assert.equal(after[1].due,next+5*DAY);assert.ok(after[1].due>before[0].due);
+ assert.equal(after[0].due,next);assert.equal(after[1].due,next+3*DAY);assert.ok(after[1].due>before[0].due);
 });
 
 test('paid bookings have an optional date and the calculator uses the live queue without mutating it',()=>{
@@ -278,4 +278,23 @@ test('giveaway start posts sponsored giveaways immediately with no queue entry o
  assert.equal(posts.length,1);assert.match(replies[0],/posted immediately/);
  assert.equal(JSON.stringify(queue.state(guildId)),before);
  const g=giveaways.find(guildId,1);assert.equal(g.sponsor,'Example');assert.equal(g.sponsorInvite,'https://discord.gg/example');assert.equal(g.messageId,'123456789012345680');assert.equal(g.status,'active');assert.equal(g.winnerCount,2);
+});
+
+test('all ping types share the same three-day interval and mixed bookings remain one queue',()=>{
+ const now=Date.UTC(2026,11,15,18);
+ for(const ping of ['everyone','here','role','none',null])assert.equal(queue.gap(ping),3*DAY);
+ const items=['everyone','role','none','here'].map((pingType,i)=>({id:i+1,kind:i%2?'giveaway':'ad',status:'queued',requestedAt:now,pingType}));
+ assert.deepEqual(queue.schedule({items,lastPostedAt:now,lastPing:'everyone'},now).map(x=>x.due),[1,2,3,4].map(n=>now+n*3*DAY));
+});
+test('cadence migration updates a previously quoted five-day estimate exactly once',()=>{
+ const store=require('../utils/store'),guildId='three-day-migration-test',now=Date.UTC(2026,11,15,18);
+ const item={id:1,kind:'ad',status:'queued',requestedAt:now,pingType:'everyone',queueSnapshot:{position:1,due:now+5*DAY,tier:'standard'}};
+ store.set('sponsoredQueue',guildId,{counter:2,items:[item],lastPostedAt:now,lastPing:'everyone',panels:{}});
+ assert.equal(queue.reconcileCadence(guildId,now),true);
+ const updated=queue.state(guildId).items[0];
+ assert.equal(updated.queueSnapshot.due,now+3*DAY);
+ assert.equal(updated.queueNotices.length,1);
+ assert.equal(updated.queueNotices[0].previous.due,now+5*DAY);
+ assert.equal(queue.reconcileCadence(guildId,now),false);
+ assert.equal(queue.state(guildId).items[0].queueNotices.length,1);
 });
