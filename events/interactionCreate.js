@@ -369,9 +369,8 @@ async function handleButton(interaction) {
             autoSent: true,
             decisionReason: 'Automatically sent through Roblox group payouts.',
         });
-        const row = new ActionRowBuilder().addComponents(payoutCmd.buildButtons(updated));
         try {
-            await interaction.message.edit(editV2({ embeds: [payoutCmd.buildEmbed(cfg, updated)], components: payoutCmd.buildButtons(updated).length ? [row] : [] },interaction.message,cfg));
+            await interaction.message.edit(payoutCmd.editPayload(cfg,updated,interaction.message));
         } catch (error) {
             console.error(`[payout] Auto-send succeeded for request #${id}, but its message could not be updated:`, error);
         }
@@ -455,7 +454,7 @@ async function handleButton(interaction) {
         await interaction.editReply(leaving
             ? 'You left the giveaway for **'+giveaway.prize+'**. Your entry has been removed.'
             : 'You entered the giveaway for **'+giveaway.prize+'**! Current odds: **'+(odds===null?'N/A':odds.toFixed(2)+'%')+'** (may change as others join or leave).');
-        await interaction.message.edit(editV2({embeds:[giveawayCmd.buildEmbed(cfg,updated)],components:[giveawayCmd.buildRow(updated)]},interaction.message,cfg)).catch(error=>console.warn('[giveaway] Could not refresh the public giveaway display:',error.message));
+        await interaction.message.edit(editV2({embeds:[giveawayCmd.buildEmbed(cfg,updated)],components:[giveawayCmd.buildRow(updated)]},interaction.message,cfg,giveawayCmd.mentionOptions(updated))).catch(error=>console.warn('[giveaway] Could not refresh the public giveaway display:',error.message));
         return;
     }
 
@@ -890,15 +889,11 @@ async function handleModal(interaction) {
         });
         if (!updated) return interaction.reply({ content: 'That payout request could not be updated.', flags: MessageFlags.Ephemeral });
 
-        const buttons = payoutCmd.buildButtons(updated);
         let panelUpdated = false;
         try {
             const channel = await interaction.client.channels.fetch(channelId);
             const requestMessage = await channel.messages.fetch(messageId);
-            await requestMessage.edit(editV2({
-                embeds: [payoutCmd.buildEmbed(cfg, updated)],
-                components: buttons.length ? [new ActionRowBuilder().addComponents(buttons)] : [],
-            },requestMessage,cfg));
+            await requestMessage.edit(payoutCmd.editPayload(cfg,updated,requestMessage));
             panelUpdated = true;
         } catch (error) {
             console.error(`[payout] Updated request #${id}, but could not update its message:`, error);
@@ -914,7 +909,7 @@ async function handleModal(interaction) {
                     .setDescription(`Your payout request **#${id}** for **R$${record.amount}** has been ${paid ? 'paid' : 'denied'}.`)
                     .addFields({ name: 'Decision reason', value: decisionReason }, { name: 'Reviewed by', value: `<@${interaction.user.id}>`, inline: true })
                     .setTimestamp()],
-            }));
+            },cfg,{trustedFieldMentions:{'Reviewed by':`<@${interaction.user.id}>`}}));
         } catch (error) {
             console.warn(`[payout] Could not notify requester ${record.requestedBy} about request #${id}:`, error.message);
         }
@@ -1014,8 +1009,9 @@ async function handleModal(interaction) {
         const resultEmbed = new EmbedBuilder()
             .setColor(color)
             .setTitle(`${cfg.brandName || 'Astra Customs'} | ${appName} Application ${status}`)
-            .setDescription(`The application from <@${applicantId}> was ${status.toLowerCase()}.`)
+            .setDescription(`The application was ${status.toLowerCase()}.`)
             .addFields(
+                {name:'Applicant',value:`<@${applicantId}>`,inline:true},
                 { name: 'Reviewed by', value: reviewerMention, inline: true },
                 { name: 'Decision reason', value: reason },
             )
@@ -1024,7 +1020,7 @@ async function handleModal(interaction) {
         if (cfg.applicationResultsChannelId) {
             try {
                 const resultsChannel = await interaction.client.channels.fetch(cfg.applicationResultsChannelId);
-                await resultsChannel.send(asV2({ embeds: [resultEmbed] },cfg));
+                await resultsChannel.send(asV2({ embeds: [resultEmbed] },cfg,{trustedFieldMentions:{Applicant:'<@'+applicantId+'>','Reviewed by':reviewerMention}}));
             } catch (error) {
                 console.error(`[applications] Could not post the decision result for applicant ${applicantId}:`, error);
             }
@@ -1042,7 +1038,7 @@ async function handleModal(interaction) {
                         { name: 'Reviewed by', value: reviewerMention, inline: true },
                     )
                     .setTimestamp()],
-            }));
+            },cfg,{trustedFieldMentions:{'Reviewed by':reviewerMention}}));
         } catch (error) {
             console.warn(`[applications] Could not DM applicant ${applicantId} about the decision:`, error.message);
         }

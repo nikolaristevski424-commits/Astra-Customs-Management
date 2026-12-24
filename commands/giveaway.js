@@ -56,6 +56,9 @@ function buildEmbed(cfg, giveaway) {
     return embed;
 }
 
+function mentionOptions(giveaway) {
+    return {trustedFieldMentions:{'Hosted by':userMention(giveaway.hostedBy),'Winner(s)':(giveaway.winnerIds||[]).map(userMention).join(', ')}};
+}
 function buildRow(giveaway) {
     const ended = giveaway.status === 'ended';
     const buttons = [
@@ -98,6 +101,7 @@ function buildPing(giveaway) {
 
 module.exports = {
     buildEmbed,
+    mentionOptions,
     buildRow,
     buildPing,
     winnerAnnouncement,
@@ -182,7 +186,7 @@ module.exports = {
                 const sent=await channel.send(asV2({
                     content:ping.content,embeds:[buildEmbed(cfg,giveaway)],
                     components:[buildRow(giveaway)],allowedMentions:ping.allowedMentions
-                },cfg));
+                },cfg,mentionOptions(giveaway)));
                 giveaways.attachMessage(guildId,giveaway.id,sent.id,sent.channelId);
                 let confirmation='';
                 try{await require('../utils/store').flushStore('giveaways');}catch(error){confirmation=' Database sync pending; do not wipe local data.';}
@@ -211,7 +215,7 @@ module.exports = {
             if (updated.channelId && updated.messageId) {
                 const channel = await interaction.client.channels.fetch(updated.channelId).catch(() => null);
                 const message = await channel?.messages.fetch(updated.messageId).catch(() => null);
-                if (message) await message.edit(editV2({ embeds: [buildEmbed(cfg, updated)], components: [buildRow(updated)] },message,cfg)).catch(() => {});
+                if (message) await message.edit(editV2({ embeds: [buildEmbed(cfg, updated)], components: [buildRow(updated)] },message,cfg,mentionOptions(updated))).catch(() => {});
             }
 
             return interaction.reply({ content: winnerAnnouncement(updated,newWinners,{reroll:true}), allowedMentions: { users: newWinners } });

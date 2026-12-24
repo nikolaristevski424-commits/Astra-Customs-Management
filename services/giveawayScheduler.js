@@ -26,7 +26,7 @@ function start(client) {
                     try {
                         const channel = await client.channels.fetch(updated.channelId);
                         const message = await channel.messages.fetch(updated.messageId);
-                        await message.edit(editV2({ embeds: [giveawayCmd.buildEmbed(cfg, updated)], components: [giveawayCmd.buildRow(updated)] },message,cfg));
+                        await message.edit(editV2({ embeds: [giveawayCmd.buildEmbed(cfg, updated)], components: [giveawayCmd.buildRow(updated)] },message,cfg,giveawayCmd.mentionOptions(updated)));
 
                         if (winners.length) {
                             await channel.send({

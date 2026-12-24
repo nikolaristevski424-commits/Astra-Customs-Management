@@ -1,4 +1,4 @@
-const {asV2}=require('../utils/componentMessages');
+const {asV2,editV2,isV2}=require('../utils/componentMessages');
 const { withFooter } = require('../utils/footerBranding');
 const { SlashCommandBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, userMention, ChannelType, MessageFlags } = require('discord.js');
 const config = require('../utils/config');
@@ -24,7 +24,8 @@ function buildEmbed(cfg, record) {
                 { name: 'Total customer price', value: 'R$'+record.totalPrice, inline: true },
                 { name: 'Roblox tax (30%)', value: '-R$'+record.robloxTax, inline: true },
                 { name: 'After Roblox tax', value: 'R$'+record.afterTax, inline: true },
-                { name: 'Designer commission', value: String(record.commissionPercent)+'% of after-tax price'+(record.commissionRoleId?' (role <@&'+record.commissionRoleId+'>)':''), inline: false },
+                { name: 'Designer commission', value: String(record.commissionPercent)+'% of after-tax price', inline: false },
+                ...(record.commissionRoleId?[{name:'Commission role',value:'<@&'+record.commissionRoleId+'>',inline:true}]:[]),
                 { name: 'Designer payout', value: '**R$'+record.amount+'**', inline: true },
                 { name: 'Payment verification', value: 'Management must verify the Roblox transaction and buyer before approving.', inline: false }
             ] : [{ name: 'Amount (legacy request)', value: 'R$'+record.amount, inline: true }]),
@@ -61,13 +62,39 @@ function channelKind(channel){
 function payoutLink(guildId,channelId,messageId){
     return 'https://discord.com/channels/'+guildId+'/'+channelId+(messageId?'/'+messageId:'');
 }
-function postPayload(cfg,record){
+// Only Discord IDs stored by the bot are trusted. Customer descriptions,
+// usernames and decision reasons must never turn into notifications.
+function mentionOptions(record){
+    const trustedFieldMentions={};
+    for(const [name,id] of [['Requested by',record.requestedBy],['Reviewed by',record.paidBy],['Denied by',record.deniedBy]]){
+        if(typeof id==='string' && /^\d{17,20}$/.test(id))trustedFieldMentions[name]=userMention(id);
+    }
+    if(typeof record.commissionRoleId==='string' && /^\d{17,20}$/.test(record.commissionRoleId))trustedFieldMentions['Commission role']='<@&'+record.commissionRoleId+'>';
+    return {trustedFieldMentions};
+}
+function reviewPayload(cfg,record){
     const buttons=buildButtons(record);
-    return asV2({
+    return {
         embeds:[buildEmbed(cfg,record)],
         components:buttons.length?[new ActionRowBuilder().addComponents(buttons)]:[],
-        allowedMentions:{parse:[]}
-    },cfg);
+        allowedMentions:{parse:[],repliedUser:false}
+    };
+}
+function postPayload(cfg,record){
+    const options=mentionOptions(record);
+    const payload=reviewPayload(cfg,record);
+    const requester=options.trustedFieldMentions['Requested by'];
+    if(record.status==='Pending' && requester){
+        payload.allowedMentions.users=[record.requestedBy];
+    }
+    const rendered=asV2(payload,cfg,options);
+    // Legacy embeds display mentions but do not generate notifications.
+    // If the renderer falls back to embeds, put the explicit ping in content.
+    if(!isV2(rendered)&&payload.allowedMentions.users)rendered.content=requester;
+    return rendered;
+}
+function editPayload(cfg,record,message){
+    return editV2(reviewPayload(cfg,record),message,cfg,mentionOptions(record));
 }
 async function postPayout(client,guildId,cfg,record){
     const id=cfg.payoutRequestsChannelId;
@@ -136,6 +163,7 @@ module.exports = {
     buildEmbed,
     buildButtons,
     postPayout,
+    editPayload,
     payoutChannelInfo,
     channelKind,
 

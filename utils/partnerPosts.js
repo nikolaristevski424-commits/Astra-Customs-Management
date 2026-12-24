@@ -45,7 +45,7 @@ function pingOptions(interaction){
  if(type==='everyone'||type==='here')return {content:'@'+type,parse:['everyone']};
  return {content:'',roles:[],parse:[]};
 }
-async function send(interaction,{title,description,fields=[],invite,mentionUsers=[],ping,footer}) {
+async function send(interaction,{title,description,fields=[],invite,mentionUsers=[],ping,footer,trustedFieldMentions={}}) {
  const id=process.env[footer==='paid'?'PAID_AD_CHANNEL_ID':'PARTNERSHIP_CHANNEL_ID']||PARTNER_CHANNEL_ID;
  let channel=null;
  try{channel=await interaction.guild.channels.fetch(id);}catch(error){
@@ -62,7 +62,7 @@ async function send(interaction,{title,description,fields=[],invite,mentionUsers
  const row=new ActionRowBuilder().addComponents(
   new ButtonBuilder().setLabel('Join Server').setStyle(ButtonStyle.Link) .setURL(inviteUrl));
  const payload=asV2({content:pingText,embeds:[embed],components:[row],
-  allowedMentions:{parse:ping.parse||[],users:unique,roles:ping.roles||[]}});
+  allowedMentions:{parse:ping.parse||[],users:unique,roles:ping.roles||[]}},{},{trustedFieldMentions});
  // A Discord channel can appear in cache but still deny Send Messages / Embed Links.
  const permissions=channel.permissionsFor?.(interaction.client?.user?.id);
  if(permissions && (!permissions.has('SendMessages')||!permissions.has('EmbedLinks')))

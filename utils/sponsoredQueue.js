@@ -331,7 +331,7 @@ async function tickGuild(client,guildId){
       await store.flushStore('giveaways');await store.flushStore(NAME);
       payload={...pingFor(x),embeds:[command.buildEmbed(cfg,giveaway)],components:[command.buildRow(giveaway)]};
      }
-     const sent=await channel.send(asV2(payload,cfg));
+     const sent=await channel.send(asV2(payload,cfg,giveaway?require('../commands/giveaway').mentionOptions(giveaway):{}));
      // Record successful delivery before ancillary giveaway bookkeeping.
      markPosted(guildId,x.id,sent);
      if(giveaway)giveaways.attachMessage(guildId,giveaway.id,sent.id,sent.channelId);

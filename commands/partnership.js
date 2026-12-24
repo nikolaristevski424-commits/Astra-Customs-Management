@@ -44,6 +44,7 @@ module.exports={
        {name:'Partner representatives',value:representativeIds.map(id=>'<@'+id+'>').join(', ')},
        ...(details?[{name:'Partnership notes',value:details}]:[])],
      invite:inviteUrl,mentionUsers:[interaction.user.id,...representativeIds],
+     trustedFieldMentions:{'Astra management':'<@'+interaction.user.id+'>','Partner representatives':representativeIds.map(id=>'<@'+id+'>').join(', ')},
      ping:{content:'',parse:[],roles:[]},footer:'partnership'
    });
    if(result.error)return interaction.editReply(result.error);

@@ -10,6 +10,14 @@ const safeMedia=url=>typeof url==='string'&&/^(https:\/\/|attachment:\/\/)/i.tes
 // Converted embed content was previously inert. Keep sponsor text from introducing
 // unintended mass notifications when it becomes a text-display component.
 const safeText=v=>String(v||'').replace(/@(everyone|here)\b/gi,'@\u200b$1').replace(/<@([!&]?\d+)>/g,'<@\u200b$1>');
+// A caller may restore an exact, server-generated user mention in a specific
+// embed field. Never unescape arbitrary text or accept a raw ID from free text.
+function fieldValue(field,options){
+ const value=String(field.value||'');
+ const trusted=options.trustedFieldMentions;
+ if(trusted&&Object.hasOwn(trusted,field.name)&&trusted[field.name]===value&&/^<@&?\d{17,20}>(?:, <@&?\d{17,20}>)*$/.test(value))return value;
+ return safeText(value);
+}
 function count(list){return list.reduce((n,x)=>n+1+(x.components?count(x.components):0)+(x.accessory?1:0),0);}
 function textSize(list){return list.reduce((n,x)=>n+(x.type===10?x.content.length:0)+(x.components?textSize(x.components):0),0);}
 function isV2(payload){return (Number(payload?.flags||0)&V2)!==0;}
@@ -31,7 +39,7 @@ function asV2(payload,cfg={},options={}){
   }
   if(e.fields?.length){
    children.push(separator());
-   children.push(text(e.fields.map(f=>'**'+safeText(f.name)+'**\n'+safeText(f.value)).join('\n\n')));
+   children.push(text(e.fields.map(f=>'**'+safeText(f.name)+'**\n'+fieldValue(f,options)).join('\n\n')));
   }
   if(safeMedia(e.image?.url)&&e.image.url!==header)children.push(media(e.image.url));
   if(e.url&&safeMedia(e.url))children.push(text(safeText(e.url)));
@@ -54,8 +62,8 @@ function asV2(payload,cfg={},options={}){
 }
 // Existing classic messages may safely be converted only when their edit flow
 // has been migrated as well. Explicitly clear legacy fields on conversion.
-function editV2(payload,message,cfg={}){
- const result=asV2(payload,cfg,{alreadyV2:message?.flags?.has?.(V2)});
+function editV2(payload,message,cfg={},options={}){
+ const result=asV2(payload,cfg,{...options,alreadyV2:message?.flags?.has?.(V2)});
  if(!isV2(result))return result;
  const flags=Number(message?.flags?.bitfield||0);
  return {...result,flags:flags|V2,content:null,embeds:[],allowedMentions:{parse:[]}};

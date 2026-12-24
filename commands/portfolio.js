@@ -52,6 +52,7 @@ async function createOrUpdateProfile(interaction,cfg,designer,specialties,explic
     const embed=profileEmbed(cfg,designer,specialties,portfolio.listByDesigner(guildId,designer.id).slice(-10).reverse());
     const branded=withFooter({embeds:[new EmbedBuilder().setImage(bannerUrl('portfolio')),embed]},cfg);
     const ping={content:'<@'+designer.id+'> Your portfolio is ready! Please upload your previous work, examples and relevant design screenshots in this thread. Only share work you are permitted to showcase.',embeds:branded.embeds,allowedMentions:{parse:[],users:[designer.id]}};
+    const mentions={trustedFieldMentions:{Designer:'<@'+designer.id+'>'}};
     let thread;
     let messageId=prior.profileMessageId||null;
     if(prior.threadId){
@@ -66,7 +67,7 @@ async function createOrUpdateProfile(interaction,cfg,designer,specialties,explic
         const name=(designer.username.slice(0,85)+' Portfolio').slice(0,100);
         const options={name,autoArchiveDuration:ThreadAutoArchiveDuration.OneWeek,reason:'Astra Customs designer portfolio for '+designer.id};
         if(parent.type===ChannelType.GuildForum){
-            thread=await parent.threads.create({...options,appliedTags:tags,message:asV2(ping,cfg)});
+            thread=await parent.threads.create({...options,appliedTags:tags,message:asV2(ping,cfg,mentions)});
             messageId=thread.id;
         }else{
             thread=await parent.threads.create({...options,type:ChannelType.PublicThread});
@@ -85,9 +86,9 @@ async function createOrUpdateProfile(interaction,cfg,designer,specialties,explic
             catch(error){if(Number(error.code)!==10008)throw error;}
         }
         if(existing){
-            await existing.edit(editV2({content:ping.content,embeds:branded.embeds,allowedMentions:{parse:[]}},existing,cfg));
+            await existing.edit(editV2({content:ping.content,embeds:branded.embeds,allowedMentions:{parse:[]}},existing,cfg,mentions));
         }else{
-            const sent=await thread.send(asV2(ping,cfg));
+            const sent=await thread.send(asV2(ping,cfg,mentions));
             messageId=sent.id;
         }
     }
