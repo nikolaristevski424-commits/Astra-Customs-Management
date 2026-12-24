@@ -1,5 +1,6 @@
 const store = require('./store');
-const { getEnvConfigOverrides } = require('./env');
+const { getEnvConfigOverrides, ENV_FIELD_MAP } = require('./env');
+const coc = require('./chainOfCommand');
 
 const STORE = 'config';
 
@@ -137,15 +138,20 @@ function defaultConfig() {
 function getConfig(guildId) {
     const stored = store.get(STORE, guildId, {});
     const result={ ...defaultConfig(), ...getEnvConfigOverrides(), ...stored };
-    // Migrate the deleted Design Team role even when Wispbyte still has the
-    // old ID in environment variables or old per-guild settings.
-    const oldRole='1497420088456777859';
-    const newRole='1566227474688381088';
-    for(const key of ['payoutRequesterRoleIds','designerApplicationAcceptRoleId']){
-        if(Array.isArray(result[key]))
-            result[key]=[...new Set(result[key].map(id=>id===oldRole?newRole:id))];
-        else if(result[key]===oldRole)result[key]=[newRole];
+    // Translate only known deleted role IDs, not channel/user/game IDs. Apply
+    // after merging host config and runtime overrides; keep the stored values
+    // intact so historical records and existing deployment secrets stay safe.
+    for(const [,key,type] of ENV_FIELD_MAP){
+        if(type==='idlist'){
+            const prior=result[key];
+            result[key]=coc.normalizeRoleIds(prior);
+            // A dedicated ticket staff allowlist must never silently fall back
+            // to all staff if its only role was removed without a replacement.
+            if(key==='ticketStaffRoleIds')result.ticketStaffRoleIdsConfigured=Boolean(prior?.length);
+        }
     }
+    for(const key of ['welcomeRoleId','loaRoleId'])result[key]=coc.normalizeRoleId(result[key]);
+    result.commissionRates=coc.normalizeCommissionRates(result.commissionRates);
     return result;
 }
 

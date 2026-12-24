@@ -49,7 +49,7 @@ async function modal(interaction){
  const parentId=orderCategories.fromService(p.type);
  const parent=await orderCategories.category(guild,parentId);
  if(!parent)return interaction.editReply('The '+p.service+' order category is missing or inaccessible (ID '+(parentId||'unknown')+'). Please ask management to check the Discord category and bot permissions.');
- const supportRoles=(cfg.ticketStaffRoleIds?.length?cfg.ticketStaffRoleIds:cfg.staffRoleIds||[]).filter(id=>guild.roles.cache.has(id));
+ const supportRoles=require('./permissions').ticketStaffRoleIds(cfg).filter(id=>guild.roles.cache.has(id));
  const roles=[...new Set([...supportRoles,p.role])].filter(id=>guild.roles.cache.has(id));
  const allow=[PermissionsBitField.Flags.ViewChannel,PermissionsBitField.Flags.SendMessages,PermissionsBitField.Flags.ReadMessageHistory];
  let channel;

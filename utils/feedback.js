@@ -4,9 +4,9 @@ const {isOwner,ids}=require('./ownership');
 const {makeCard,COLORS,safe}=require('./visualSystem');
 const routing=require('./catalogRouting');
 const DEST={general:'1497065670389665833',package:'1543051045918216222'};
-const MANAGEMENT=['1538963485667500144','1565167658377158777'];
+const MANAGEMENT=['1583158551260692590','1565167658377158777'];
 const NAME='feedback';
-const PACKAGE_STAFF=['1497415634915561603','1538963485667500144','1543008897537802281'];
+const PACKAGE_STAFF=['1497415634915561603','1583158551260692590','1543008897537802281'];
 const CATEGORY_ROLES=Object.freeze({
  uniform:'1497420622840725616',livery:'1497420527789412462',graphics:'1497420719015989439',
  photography:'1510707552202129469',discord:'1497420575583502397',els:'1497420666729922620'
@@ -131,7 +131,7 @@ async function decide(i,cfg){
   }
   const next={escalate:'Escalated',planned:'Planned',deny:'Denied',implemented:'Implemented'}[action];
   if(next===r.status)return i.editReply('Already '+next.toLowerCase()+'.');
-  const owners=ids(process.env.OWNERSHIP_ROLE_IDS||'1538963559986372719').filter(id=>i.guild.roles.cache.has(id));
+  const owners=require('./chainOfCommand').normalizeRoleIds(ids(process.env.OWNERSHIP_ROLE_IDS||'1538963559986372719')).filter(id=>i.guild.roles.cache.has(id));
   if(action==='escalate'&&!owners.length)return i.editReply('Ownership role is unavailable. Check OWNERSHIP_ROLE_IDS.');
   const updated=update(i.guildId,id,{status:next,decidedBy:i.user.id,decidedAt:Date.now()});
   try{

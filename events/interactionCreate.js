@@ -211,8 +211,11 @@ async function handleButton(interaction) {
         }
 
         if (customId.startsWith('job_request_')) {
-            if (job.designerRoleId && !interaction.member.roles.cache.has(job.designerRoleId)) {
-                return interaction.reply({ content: `Only <@&${job.designerRoleId}>s can request this order.`, ephemeral: true });
+            const targetDesignerRole = require('../utils/chainOfCommand').normalizeRoleId(job.designerRoleId);
+            if (job.designerRoleId && !targetDesignerRole)
+                return interaction.reply({ content: 'The designer role for this job was retired. Ask a supervisor to repost it.', ephemeral: true });
+            if (targetDesignerRole && !interaction.member.roles.cache.has(targetDesignerRole)) {
+                return interaction.reply({ content: `Only <@&${targetDesignerRole}>s can request this order.`, ephemeral: true });
             }
             if (instance.status !== 'open') {
                 return interaction.reply({ content: 'This instance is no longer open — someone else may have just requested it.', ephemeral: true });
@@ -734,7 +737,7 @@ function canManageTicket(member, ticket, cfg, userId,interaction) {
 }
 
 function ticketStaffRoles(guild, cfg) {
-    const configured = cfg.ticketStaffRoleIds?.length ? cfg.ticketStaffRoleIds : cfg.staffRoleIds || [];
+    const configured = perms.ticketStaffRoleIds(cfg);
     return configured.filter((roleId) => {
         if (guild.roles.cache.has(roleId)) return true;
         console.warn(`[tickets] Ignoring configured ticket-staff role ${roleId}; it is not present in guild ${guild.id}.`);

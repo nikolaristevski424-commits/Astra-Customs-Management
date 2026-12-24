@@ -185,7 +185,7 @@ commented — work through it section by section:
 - **Roles** — staff, manager, HR, credit manager, payout manager, quality control, ticket staff (comma-separated — a role can be in more than one list)
 - **Commission** — `COMMISSION_RATES` maps a role to the % of the after-tax price a designer with that role keeps, e.g.:
   ```
-  COMMISSION_RATES=1497420135814791301:75,1497420194807808174:70,1497420310599700560:60,1497420258900709426:50
+  COMMISSION_RATES=1585527571985076264:75,1497420194807808174:70,1497420310599700560:60,1497420258900709426:50
   ```
   `DEFAULT_COMMISSION_RATE` is used for anyone with none of those roles (0 by default — no configured role means no automatic earning credit).
 - **Channels** — every channel the bot posts to (order log, tickets, applications, LOA, honeypot, giveaways, etc.) — right-click a channel → Copy Channel ID (needs Developer Mode on in Discord settings)
@@ -346,8 +346,8 @@ Discord disallows converting older embed messages to Components V2 in place.
 ### Exact ticket notification roles
 
 - Support: `1497415634915561603`
-- Management: `1538963485667500144`, `1565167658377158777`
-- Report a User: `1538963485667500144`,
+- Management: `1583158551260692590`, `1565167658377158777`
+- Report a User: `1583158551260692590`,
   `1565167658377158777`, `1565198911662985336`
 
 Only these roles are pinged when the matching type opens, provided those
@@ -382,7 +382,7 @@ When a management ticket opens, the bot **mentions those authorized roles**
 inside the private ticket. Report tickets notify only their dedicated
 reviewers; they do not ping unrelated staff roles. Only roles present in the
 server are included. Reports can be seen and pinged by these role IDs only:
-`1538963485667500144`, `1565167658377158777`,
+`1583158551260692590`, `1565167658377158777`,
 and `1565198911662985336` (plus the opener and founder).
 
 Closing a management ticket uploads its transcript to `1531632265812119552`.
@@ -441,7 +441,7 @@ highest matching configured designer role percentage (80%, 85%, 90%, or 95%)
 of the after-tax amount, also rounded down. The saved review embeds show
 the gross price, tax, after-tax proceeds, matched role/rate, and payout.
 
-`COMMISSION_RATES=1497420258900709426:80,1497420310599700560:85,1497420194807808174:90,1497420135814791301:95`
+`COMMISSION_RATES=1497420258900709426:80,1497420310599700560:85,1497420194807808174:90,1585527571985076264:95`
 
 These are *estimates based on entered purchase prices*, not evidence of payment.
 Management must confirm the transaction, buyer, and actual net Robux before paying.
@@ -793,3 +793,19 @@ data/        JSON storage — gitignored, created automatically
 `utils/chainOfCommand.js` records the official owner-supplied team and rank IDs. For `/infract issue`, `/infract void` and viewing another person's infraction logs, Management Team, Executive Team and Ownership (including individual ranks) are explicitly authorized. The actual server owner is also authorized. Administrator alone and legacy HR environment roles do not grant this permission. Self-history remains available. Promotion, payout and other privilege gates retain their existing authorization.
 
 General support tickets allow Supervisory Team/ranks, Management Team+ and the existing private management/report reviewer IDs. Existing general channels are repaired on startup or via `/ticket sync-support`; private and order tickets remain unchanged. No new pings are sent and member-specific overwrites are preserved. No new environment variables or database schema changes are required for these workflows.
+
+
+## December 24, 2026 role refresh
+
+The new eight-team, 38-role Chain of Command is in `utils/chainOfCommand.js`.
+Old IDs with a clearly equivalent new rank are translated when reading stored
+configuration or the host's environment. Explicit current commission entries win
+over legacy entries, and existing payout calculations/history are not changed.
+Finance and owner permissions remain explicitly configured; no new ranks receive
+payout approval or ownership rights by default. The QC Team now uses
+`1585680390826233970`; the former team ID `1497416896600080445` is now the
+Quality Controller rank, so review `QC_ROLE_IDS` if the old setting is still
+configured. Other reused active IDs retain their exact identity. Two roles
+without stated successors are not translated to another rank. Non-chain roles
+(e.g. moderator, design specialty, and private-ticket reviewer roles) are
+left unchanged unless they were explicitly replaced.

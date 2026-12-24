@@ -20,7 +20,11 @@ module.exports = {
         // Repair existing general tickets after login, without blocking schedulers.
         for(const guild of client.guilds.cache.values()){
           if(!serverScope.isAstraGuild(guild.id))continue;
-          require('../utils/ticketTransfer').syncSupport(client,guild,require('../utils/config').getConfig(guild.id))
+          const transfer=require('../utils/ticketTransfer'),cfg=require('../utils/config').getConfig(guild.id);
+          transfer.syncRetiredPrivateRoles(client,guild,cfg)
+            .then(result=>console.log('[ticketAccess] Private role replacements:',JSON.stringify(result)))
+            .catch(e=>console.warn('[ticketAccess] Startup private role sync failed:',e.message));
+          transfer.syncSupport(client,guild,cfg)
             .then(result=>console.log('[ticketAccess] General ticket access:',JSON.stringify(result)))
             .catch(e=>console.warn('[ticketAccess] Startup support sync failed:',e.message));
         }

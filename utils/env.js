@@ -29,7 +29,7 @@ function parseCommissionRates(value) {
 }
 
 function getExecutiveRoleIds() {
-    return parseIdList(process.env.EXECUTIVE_ROLE_IDS);
+    return require('./chainOfCommand').normalizeRoleIds(parseIdList(process.env.EXECUTIVE_ROLE_IDS));
 }
 
 function getExecutiveUserIds() {
