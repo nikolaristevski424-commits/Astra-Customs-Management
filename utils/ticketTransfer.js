@@ -139,4 +139,42 @@ async function syncSupport(client,guild,cfg){
  }
  return result;
 }
-module.exports={syncSupport,TYPES,route,authorized,validate,overwrites,transfer,findCard,refreshCard};
+// Repair active confidential tickets that explicitly recorded a deleted role.
+// Never widen the permitted reviewer team, touch unrelated overwrites or
+// reconstruct a missing channel. The replacement must exist, the old role
+// must be absent, and the replacement must be an authorized current reviewer.
+async function syncRetiredPrivateRoles(client,guild,cfg){
+ const coc=require('./chainOfCommand');
+ const result={updated:0,skipped:0,failed:0};
+ for(const record of tickets.list(guild.id)){
+  const definition=special.routing(record.type);
+  if(!definition||record.closedAt||record.closingAt||record.orderId||!record.staffRoleIds?.length)continue;
+  const candidates=record.staffRoleIds.map(id=>[id,coc.replacementFor(id)]).filter(([old,next])=>next&&definition.roleIds.includes(next)&&!guild.roles.cache.has(old)&&guild.roles.cache.has(next));
+  if(!candidates.length)continue;
+  const key=guild.id+':'+record.channelId;
+  if(transferring.has(key)){result.skipped++;continue;}
+  transferring.add(key);
+  try{
+   const channel=await client.channels.fetch(record.channelId,{force:true});
+   const latest=tickets.get(guild.id,record.channelId),meta=recovery.parseTopic(channel?.topic);
+   if(!latest||latest.closedAt||latest.closingAt||latest.type!==record.type||latest.orderId||channel?.guildId!==guild.id||channel.type!==ChannelType.GuildText||channel.parentId!==special.CATEGORY_ID||!meta||meta.type!==latest.type||meta.userId!==latest.userId){result.skipped++;continue;}
+   let roles=[...latest.staffRoleIds],changed=false;
+   for(const [old,next] of candidates){
+    if(!roles.includes(old))continue;
+    // Do not replace explicit custom permissions for an already configured
+    // replacement role. Management can review those channels manually.
+    const existing=channel.permissionOverwrites.cache.get(next);
+    if(existing){
+     const F=PermissionsBitField.Flags, required=[F.ViewChannel,F.SendMessages,F.ReadMessageHistory];
+     if(!existing.allow.has(required)||existing.deny.any(required))continue;
+    }else await channel.permissionOverwrites.edit(next,{ViewChannel:true,SendMessages:true,ReadMessageHistory:true},{reason:'Astra same-rank reviewer role replacement'});
+    roles=[...new Set(roles.map(id=>id===old?next:id))];
+    tickets.update(guild.id,record.channelId,{staffRoleIds:roles});changed=true;
+   }
+   result[changed?'updated':'skipped']++;
+  }catch(error){result.failed++;console.warn('[ticketAccess] Private role replacement failed:',error.message);}
+  finally{transferring.delete(key);}
+ }
+ return result;
+}
+module.exports={syncSupport,syncRetiredPrivateRoles,TYPES,route,authorized,validate,overwrites,transfer,findCard,refreshCard};

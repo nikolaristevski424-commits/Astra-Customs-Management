@@ -12,17 +12,17 @@ const TYPES=Object.freeze({
     management:Object.freeze({
         label:'Management Ticket',prefix:'management',
         transcriptChannelId:'1531632265812119552',
-        roleIds:['1538963485667500144','1565167658377158777'],
+        roleIds:['1583158551260692590','1565167658377158777'],
     }),
     marketplace:Object.freeze({
         label:'Marketplace Ticket',prefix:'marketplace',
         transcriptChannelId:'1531632265812119552',
-        roleIds:['1538963485667500144','1565167658377158777'],
+        roleIds:['1583158551260692590','1565167658377158777'],
     }),
     report:Object.freeze({
         label:'Report a User',prefix:'report',
         transcriptChannelId:'1531632326834913322',
-        roleIds:['1538963485667500144','1565167658377158777','1565198911662985336'],
+        roleIds:['1583158551260692590','1565167658377158777','1565198911662985336'],
     })
 });
 

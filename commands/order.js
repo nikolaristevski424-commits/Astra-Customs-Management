@@ -100,7 +100,7 @@ function jobInstanceEmbed(cfg, job, instance) {
             { name: 'Instance', value: `${instance.instance}/${job.instances.length}`, inline: true },
             { name: 'Type', value: job.type, inline: true },
             { name: 'Channel', value: job.channelId ? `<#${job.channelId}>` : '#unknown', inline: true },
-            { name: 'Designer Type', value: job.designerRoleId ? `<@&${job.designerRoleId}>` : 'Any', inline: true },
+            { name: 'Designer Type', value: job.designerRoleId ? (require('../utils/chainOfCommand').normalizeRoleId(job.designerRoleId) ? `<@&${require('../utils/chainOfCommand').normalizeRoleId(job.designerRoleId)}>` : 'Retired role — contact a supervisor') : 'Any', inline: true },
             { name: 'Notes', value: job.notes || 'None' },
             ],
             });

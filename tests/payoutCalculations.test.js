@@ -10,7 +10,7 @@ const RATES={
   '1497420258900709426':80,
   '1497420310599700560':85,
   '1497420194807808174':90,
-  '1497420135814791301':95,
+  '1585527571985076264':95,
 };
 function member(...roleIds){
   return {id:'1255248600850497568',roles:{cache:new Map(roleIds.map(id=>[id,{id}]))},
@@ -19,8 +19,8 @@ function member(...roleIds){
 test('uses the highest matching designer role, not a supplied percentage',()=>{
   assert.deepEqual(calc.selectCommission(member('1497420258900709426'),{commissionRates:RATES}),
     {roleId:'1497420258900709426',rate:80});
-  assert.deepEqual(calc.selectCommission(member('1497420258900709426','1497420135814791301'),{commissionRates:RATES}),
-    {roleId:'1497420135814791301',rate:95});
+  assert.deepEqual(calc.selectCommission(member('1497420258900709426','1585527571985076264'),{commissionRates:RATES}),
+    {roleId:'1585527571985076264',rate:95});
   assert.equal(calc.selectCommission(member('123456789012345678'),{commissionRates:RATES}),null);
 });
 test('tax is deducted before designer share, using whole Robux',()=>{
@@ -53,7 +53,7 @@ test('slash command accepts total price, not self-claimed payout amount',()=>{
   assert.equal(options.find(x=>x.name==='customer_discord').required,true);
 });
 test('review embed displays sale total, tax, role, rate and exact payout',()=>{
-  const quote={...calc.calculatePayout(200,95),commissionRoleId:'1497420135814791301'};
+  const quote={...calc.calculatePayout(200,95),commissionRoleId:'1585527571985076264'};
   const payload=payout.buildEmbed({brandName:'Astra Customs',accentColor:'#4565A9'},{
     id:1,status:'Pending',requestedBy:'1255248600850497568',
     robloxUsername:'Designer',reason:'Logo',createdAt:Date.now(),...quote
@@ -63,7 +63,7 @@ test('review embed displays sale total, tax, role, rate and exact payout',()=>{
   assert.equal(fields['Roblox tax (30%)'],'-R$60');
   assert.equal(fields['After Roblox tax'],'R$140');
   assert.match(fields['Designer commission'],/95%/);
-  assert.equal(fields['Commission role'],'<@&1497420135814791301>');
+  assert.equal(fields['Commission role'],'<@&1585527571985076264>');
   assert.equal(fields['Designer payout'],'**R$133**');
 });
 test('actual payout request stores computed amount and real matching role',async()=>{

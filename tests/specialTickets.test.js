@@ -10,7 +10,7 @@ test.afterEach(()=>{for(const id of openedForTest.splice(0))tickets.remove(GUILD
 
 const GUILD_ID='1999999999999999998',USER_ID='123456789012345678';
 const roleIds=special.TYPES.report.roleIds;
-const managementRoleIds=['1538963485667500144','1565167658377158777'];
+const managementRoleIds=['1583158551260692590','1565167658377158777'];
 let seq=1000000000000000000n;
 function env(type){
   const id=String(++seq),posts=[],transcripts=[];
@@ -57,7 +57,7 @@ test('management and report ticket configurations route to the exact category an
   assert.equal(special.CATEGORY_ID,'1565467577415639182');
   assert.equal(special.TYPES.management.transcriptChannelId,'1531632265812119552');
   assert.equal(special.TYPES.report.transcriptChannelId,'1531632326834913322');
-  assert.deepEqual(roleIds,['1538963485667500144','1565167658377158777','1565198911662985336']);
+  assert.deepEqual(roleIds,['1583158551260692590','1565167658377158777','1565198911662985336']);
   const modal=special.form('report').toJSON();
   assert.equal(modal.components.length,3);
   assert.match(JSON.stringify(modal),/reported_user/);

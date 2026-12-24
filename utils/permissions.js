@@ -40,9 +40,12 @@ function isQualityControl(member, config) {
 }
 
 /** Ticket claim/close permission. Falls back to general staff if no dedicated ticket-staff roles are configured. */
+function ticketStaffRoleIds(config) {
+    return (config.ticketStaffRoleIdsConfigured||config.ticketStaffRoleIds?.length)
+        ? config.ticketStaffRoleIds||[] : config.staffRoleIds||[];
+}
 function isTicketStaff(member, config) {
-    const roleIds = config.ticketStaffRoleIds?.length ? config.ticketStaffRoleIds : config.staffRoleIds;
-    return isAdmin(member) || hasAnyRole(member, roleIds);
+    return isAdmin(member) || hasAnyRole(member, ticketStaffRoleIds(config));
 }
 
 /**
@@ -82,6 +85,7 @@ module.exports = {
     isPayoutRequester,
     isQualityControl,
     isTicketStaff,
+    ticketStaffRoleIds,
     isDesigner,
     commissionRate,
 };
