@@ -1,4 +1,4 @@
-const {asV2,editV2}=require('../utils/componentMessages');
+const {asV2,editV2,isV2}=require('../utils/componentMessages');
 const {isOwner}=require('../utils/ownership');
 const perms=require('../utils/permissions');
 const { withFooter } = require('../utils/footerBranding');
@@ -19,7 +19,7 @@ function buildEmbed(cfg, record, memberCount) {
         color: 0x2d8cff,
         image: 'https://raw.githubusercontent.com/nikolaristevski424-commits/Astra-Customs-Management/main/assets/banners/activity-check-banner.webp',
         title: `${cfg.brandName} | Activity Check`,
-        description: `Click the activity confirmation button below to save your response. This check is for <@&${record.roleId}> members.`,
+        description: `Click the activity confirmation button below to save your response. This check is for members of the role shown below.`,
         fields: [
             { name: 'Role', value: `<@&${record.roleId}>`, inline: true },
             { name: 'Members with role', value: `${memberCount}`, inline: true },
@@ -33,6 +33,14 @@ function buildEmbed(cfg, record, memberCount) {
     });
 }
 
+function mentionOptions(record){return {trustedFieldMentions:{Role:'<@&'+record.roleId+'>'}};}
+function publicationPayload(cfg,record,memberCount,guildId){
+    const mayPing=typeof record.roleId==='string'&&/^\d{17,20}$/.test(record.roleId)&&record.roleId!==guildId;
+    const payload=asV2({embeds:[buildEmbed(cfg,record,memberCount)],components:[buildRow(record)],
+        allowedMentions:{parse:[],roles:mayPing?[record.roleId]:[]}},cfg,mentionOptions(record));
+    if(mayPing&&!isV2(payload))payload.content='<@&'+record.roleId+'>';
+    return payload;
+}
 function buildRow(record) {
     return new ActionRowBuilder().addComponents(
         new ButtonBuilder()
@@ -54,7 +62,7 @@ async function refreshPanel(message,guildId,id,cfg,legacyCount=0){
  const next=prior.catch(()=>{}).then(async()=>{
   const latest=activity.find(guildId,id);
   if(!latest)throw Error('Activity check no longer exists.');
-  await message.edit(editV2({embeds:[buildEmbed(cfg,latest,latest.targetIds?.length??legacyCount)],components:[buildRow(latest)]},message,cfg));
+  await message.edit(editV2({embeds:[buildEmbed(cfg,latest,latest.targetIds?.length??legacyCount)],components:[buildRow(latest)]},message,cfg,mentionOptions(latest)));
  });
  panelEdits.set(key,next);
  try{await next;}finally{if(panelEdits.get(key)===next)panelEdits.delete(key);}
@@ -127,6 +135,7 @@ async function handleRoster(i,cfg){
 module.exports = {
     roster,rosterPayload,handleRoster,canView,handleResponse,refreshPanel,
     buildEmbed,
+    publicationPayload,
     buildRow,
     roleMembers,
     data: new SlashCommandBuilder()
@@ -171,7 +180,7 @@ module.exports = {
         let message;
         try {
             await store.flushStore('activityChecks');
-            message = await interaction.channel.send(asV2({ embeds: [buildEmbed(cfg, record, memberCount)], components: [buildRow(record)] },cfg));
+            message = await interaction.channel.send(publicationPayload(cfg,record,memberCount,interaction.guildId));
         } catch (error) {
             activity.cancel(interaction.guildId, record.id);
             console.error(`[activity] Could not post activity check #${record.id}:`, error.message);

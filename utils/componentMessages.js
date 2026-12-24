@@ -15,7 +15,7 @@ const safeText=v=>String(v||'').replace(/@(everyone|here)\b/gi,'@\u200b$1').repl
 function fieldValue(field,options){
  const value=String(field.value||'');
  const trusted=options.trustedFieldMentions;
- if(trusted&&Object.hasOwn(trusted,field.name)&&trusted[field.name]===value&&/^<@\d{17,20}>$/.test(value))return value;
+ if(trusted&&Object.hasOwn(trusted,field.name)&&trusted[field.name]===value&&/^<@&?\d{17,20}>(?:, <@&?\d{17,20}>)*$/.test(value))return value;
  return safeText(value);
 }
 function count(list){return list.reduce((n,x)=>n+1+(x.components?count(x.components):0)+(x.accessory?1:0),0);}

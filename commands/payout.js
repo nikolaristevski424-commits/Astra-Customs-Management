@@ -24,7 +24,8 @@ function buildEmbed(cfg, record) {
                 { name: 'Total customer price', value: 'R$'+record.totalPrice, inline: true },
                 { name: 'Roblox tax (30%)', value: '-R$'+record.robloxTax, inline: true },
                 { name: 'After Roblox tax', value: 'R$'+record.afterTax, inline: true },
-                { name: 'Designer commission', value: String(record.commissionPercent)+'% of after-tax price'+(record.commissionRoleId?' (role <@&'+record.commissionRoleId+'>)':''), inline: false },
+                { name: 'Designer commission', value: String(record.commissionPercent)+'% of after-tax price', inline: false },
+                ...(record.commissionRoleId?[{name:'Commission role',value:'<@&'+record.commissionRoleId+'>',inline:true}]:[]),
                 { name: 'Designer payout', value: '**R$'+record.amount+'**', inline: true },
                 { name: 'Payment verification', value: 'Management must verify the Roblox transaction and buyer before approving.', inline: false }
             ] : [{ name: 'Amount (legacy request)', value: 'R$'+record.amount, inline: true }]),
@@ -68,6 +69,7 @@ function mentionOptions(record){
     for(const [name,id] of [['Requested by',record.requestedBy],['Reviewed by',record.paidBy],['Denied by',record.deniedBy]]){
         if(typeof id==='string' && /^\d{17,20}$/.test(id))trustedFieldMentions[name]=userMention(id);
     }
+    if(typeof record.commissionRoleId==='string' && /^\d{17,20}$/.test(record.commissionRoleId))trustedFieldMentions['Commission role']='<@&'+record.commissionRoleId+'>';
     return {trustedFieldMentions};
 }
 function reviewPayload(cfg,record){

@@ -454,7 +454,7 @@ async function handleButton(interaction) {
         await interaction.editReply(leaving
             ? 'You left the giveaway for **'+giveaway.prize+'**. Your entry has been removed.'
             : 'You entered the giveaway for **'+giveaway.prize+'**! Current odds: **'+(odds===null?'N/A':odds.toFixed(2)+'%')+'** (may change as others join or leave).');
-        await interaction.message.edit(editV2({embeds:[giveawayCmd.buildEmbed(cfg,updated)],components:[giveawayCmd.buildRow(updated)]},interaction.message,cfg)).catch(error=>console.warn('[giveaway] Could not refresh the public giveaway display:',error.message));
+        await interaction.message.edit(editV2({embeds:[giveawayCmd.buildEmbed(cfg,updated)],components:[giveawayCmd.buildRow(updated)]},interaction.message,cfg,giveawayCmd.mentionOptions(updated))).catch(error=>console.warn('[giveaway] Could not refresh the public giveaway display:',error.message));
         return;
     }
 
@@ -909,7 +909,7 @@ async function handleModal(interaction) {
                     .setDescription(`Your payout request **#${id}** for **R$${record.amount}** has been ${paid ? 'paid' : 'denied'}.`)
                     .addFields({ name: 'Decision reason', value: decisionReason }, { name: 'Reviewed by', value: `<@${interaction.user.id}>`, inline: true })
                     .setTimestamp()],
-            }));
+            },cfg,{trustedFieldMentions:{'Reviewed by':`<@${interaction.user.id}>`}}));
         } catch (error) {
             console.warn(`[payout] Could not notify requester ${record.requestedBy} about request #${id}:`, error.message);
         }
@@ -1009,8 +1009,9 @@ async function handleModal(interaction) {
         const resultEmbed = new EmbedBuilder()
             .setColor(color)
             .setTitle(`${cfg.brandName || 'Astra Customs'} | ${appName} Application ${status}`)
-            .setDescription(`The application from <@${applicantId}> was ${status.toLowerCase()}.`)
+            .setDescription(`The application was ${status.toLowerCase()}.`)
             .addFields(
+                {name:'Applicant',value:`<@${applicantId}>`,inline:true},
                 { name: 'Reviewed by', value: reviewerMention, inline: true },
                 { name: 'Decision reason', value: reason },
             )
@@ -1019,7 +1020,7 @@ async function handleModal(interaction) {
         if (cfg.applicationResultsChannelId) {
             try {
                 const resultsChannel = await interaction.client.channels.fetch(cfg.applicationResultsChannelId);
-                await resultsChannel.send(asV2({ embeds: [resultEmbed] },cfg));
+                await resultsChannel.send(asV2({ embeds: [resultEmbed] },cfg,{trustedFieldMentions:{Applicant:'<@'+applicantId+'>','Reviewed by':reviewerMention}}));
             } catch (error) {
                 console.error(`[applications] Could not post the decision result for applicant ${applicantId}:`, error);
             }
@@ -1037,7 +1038,7 @@ async function handleModal(interaction) {
                         { name: 'Reviewed by', value: reviewerMention, inline: true },
                     )
                     .setTimestamp()],
-            }));
+            },cfg,{trustedFieldMentions:{'Reviewed by':reviewerMention}}));
         } catch (error) {
             console.warn(`[applications] Could not DM applicant ${applicantId} about the decision:`, error.message);
         }

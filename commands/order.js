@@ -46,7 +46,7 @@ function orderEmbed(cfg, order) {
         title: 'Astra Customs | Order Log',
         bannerKey: 'order',
         color: statusColors[order.status] || cfg.accentColor,
-        description: `Order for **${order.product}** logged by ${designerTag}.`,
+        description: `Order for **${order.product}**.`,
         fields: [
             { name: 'Designer', value: designerTag, inline: true },
             { name: 'Customer', value: customerTag, inline: true },
@@ -61,6 +61,7 @@ function orderEmbed(cfg, order) {
     });
 }
 
+function orderMentionOptions(order){return {trustedFieldMentions:{Designer:'<@'+order.designerId+'>',Customer:'<@'+order.customerId+'>'}};}
 async function refreshOrderMessage(client, cfg, order) {
     if (!order.channelId || !order.messageId) return;
     try {
@@ -106,7 +107,7 @@ function jobInstanceEmbed(cfg, job, instance) {
 }
 
 module.exports = {
-    orderEmbed,
+    orderEmbed,orderMentionOptions,
     orderButtons,
     refreshOrderMessage,
     jobInstanceButtons,
@@ -309,14 +310,14 @@ module.exports = {
             const order = orders.findOrder(guildId, id);
             if (!order) return interaction.reply({ content: `No order found with ID \`#${id}\`.`, ephemeral: true });
             if(order.customerId!==interaction.user.id && !perms.isStaff(interaction.member,cfg) && !perms.isManager(interaction.member,cfg))return interaction.reply({content:'You can only view your own orders.',flags:64});
-            return interaction.reply(asV2({ content: `Current status for order \`#${id}\`: **${order.status}**`, embeds: [orderEmbed(cfg, order)], ephemeral: true }));
+            return interaction.reply(asV2({ content: `Current status for order \`#${id}\`: **${order.status}**`, embeds: [orderEmbed(cfg, order)], ephemeral: true,allowedMentions:{parse:[]} },cfg,orderMentionOptions(order)));
         }
 
         if (sub === 'view') {
             const id = interaction.options.getInteger('order_id', true);
             const order = orders.findOrder(guildId, id);
             if (!order) return interaction.reply({ content: `No order found with ID \`#${id}\`.`, ephemeral: true });
-            return interaction.reply(asV2({ embeds: [orderEmbed(cfg, order)], ephemeral: true },cfg));
+            return interaction.reply(asV2({ embeds: [orderEmbed(cfg, order)], ephemeral: true,allowedMentions:{parse:[]} },cfg,orderMentionOptions(order)));
         }
 
         if (sub === 'history') {

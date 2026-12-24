@@ -63,7 +63,7 @@ test('review embed displays sale total, tax, role, rate and exact payout',()=>{
   assert.equal(fields['Roblox tax (30%)'],'-R$60');
   assert.equal(fields['After Roblox tax'],'R$140');
   assert.match(fields['Designer commission'],/95%/);
-  assert.match(fields['Designer commission'],/1497420135814791301/);
+  assert.equal(fields['Commission role'],'<@&1497420135814791301>');
   assert.equal(fields['Designer payout'],'**R$133**');
 });
 test('actual payout request stores computed amount and real matching role',async()=>{
